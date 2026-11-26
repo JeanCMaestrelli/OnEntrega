@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OnEntrega.Api.Authentication;
 using OnEntrega.Api.Endpoints;
+using OnEntrega.Api.Security;
 using OnEntrega.Application.Access;
 using OnEntrega.Infrastructure.Authentication;
 using OnEntrega.Infrastructure.Persistence;
@@ -78,6 +79,8 @@ if (args.Contains("--bootstrap-admin", StringComparer.Ordinal))
 await BootstrapAdmin.EnsureConfiguredAsync(app.Services, app.Configuration);
 
 app.UseExceptionHandler();
+app.UseSecurityHeaders();
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing")) app.UseHsts();
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.Use(async (ctx, next) =>

@@ -34,8 +34,8 @@ async function logout() {
       </RouterLink>
       <div v-if="isPlatform" class="workspace-switch"><span class="workspace-avatar"><ShieldCheck :size="20" /></span><span class="workspace-text"><small>Administração</small><strong>Plataforma OnEntrega</strong></span></div>
       <button v-else class="workspace-switch" @click="router.push('/empresas'); mobileOpen = false">
-        <span class="workspace-avatar"><ShieldCheck v-if="isPlatform" :size="20" /><Building2 v-else :size="20" /></span>
-        <span class="workspace-text"><small>{{ isPlatform ? 'Administração' : 'Empresa Atual' }}</small><strong>{{ isPlatform ? 'Plataforma OnEntrega' : currentTenant?.name }}</strong></span><ChevronDown :size="16" />
+        <span class="workspace-avatar"><Building2 :size="20" /></span>
+        <span class="workspace-text"><small>Empresa Atual</small><strong>{{ currentTenant?.name }}</strong></span><ChevronDown :size="16" />
       </button>
       <nav aria-label="Navegação principal" @click="mobileOpen = false">
         <p class="nav-label">{{ isPlatform ? 'PLATAFORMA' : 'CENTRAL' }}</p>

@@ -16,6 +16,7 @@ Plataforma SaaS multitenant para distribuidores de gás e água coordenarem pedi
 3. [Arquitetura inicial do backend](docs/arquitetura-backend-v1.md): organização da solução, isolamento, transações, API e sincronização.
 4. [Execução e implementação atual](docs/desenvolvimento.md): ambiente local, migrations, autenticação, endpoints e testes.
 5. [Central web em Vue](docs/central-web.md): telas disponíveis, desenvolvimento, build e testes de navegador.
+6. [Checkpoint e revisão de segurança de 26/11/2026](docs/revisao-seguranca-2026-11-26.md): isolamento entre empresas, correções, validação e cópia de segurança verificada.
 
 ## Situação
 

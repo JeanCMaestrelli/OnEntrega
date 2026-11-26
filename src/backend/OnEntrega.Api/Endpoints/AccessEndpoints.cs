@@ -110,20 +110,15 @@ public static class AccessEndpoints
         return result.Succeeded ? Results.Empty : Results.Unauthorized();
     }
 
-    private static Task<IResult> CreatePlatformMember(CreateUserRequest request, UserManager<AppUser> users) =>
-        CreateIdentity(request, users, true);
-
-    private static async Task<IResult> CreateIdentity(CreateUserRequest request, UserManager<AppUser> users, bool platformAdmin)
+    private static async Task<IResult> CreatePlatformMember(CreateUserRequest request, UserManager<AppUser> users)
     {
         if (Validate(request) is { } error) return error;
-        var user = new AppUser { Id = Guid.NewGuid(), Email = request.Email.Trim(), UserName = request.Email.Trim(), IsPlatformAdmin = platformAdmin };
+        var user = new AppUser { Id = Guid.NewGuid(), Email = request.Email.Trim(), UserName = request.Email.Trim(), IsPlatformAdmin = true };
         var result = await users.CreateAsync(user, request.Password);
         if (!result.Succeeded)
             return Results.ValidationProblem(result.Errors.GroupBy(e => e.Code)
                 .ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray()));
-        return platformAdmin
-            ? Results.Ok(new PlatformMemberResponse(user.Id, user.Email!, user.IsActive))
-            : Results.Ok(new UserResponse(user.Id, user.Email!));
+        return Results.Ok(new PlatformMemberResponse(user.Id, user.Email!, user.IsActive));
     }
 
     private static async Task<IResult> GetPlatformTenant(Guid tenantId, HttpContext http, AppDbContext db, CancellationToken ct)
