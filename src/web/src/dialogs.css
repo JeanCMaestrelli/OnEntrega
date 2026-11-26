@@ -1,0 +1,148 @@
+/* Shared modal appearance. Layouts keep their existing business controls. */
+.dialog {
+  --dialog-space: 28px;
+  --dialog-accent: var(--green);
+  --dialog-tint: #edf6f1;
+  width: 600px;
+  max-width: calc(100% - 40px);
+  max-height: calc(100dvh - 56px);
+  border: 1px solid #ffffffbf;
+  border-radius: 20px;
+  background: #fff;
+  color: #273d45;
+  box-shadow: 0 32px 100px #0b302b30, 0 8px 28px #102e2620;
+}
+.dialog[open] { display: flex; flex-direction: column; overflow: hidden; animation: dialog-enter .18s ease-out; }
+.dialog::backdrop { background: #17372f70; backdrop-filter: blur(5px); }
+.dialog-danger { --dialog-accent: #aa3e42; --dialog-tint: #fcf0f0; }
+.dialog-heading {
+  flex-shrink: 0;
+  padding: 24px var(--dialog-space);
+  gap: 20px;
+  align-items: flex-start;
+  border-bottom: 1px solid #e6ede9;
+  background: #fff;
+}
+.dialog-heading-main { display: flex; align-items: flex-start; gap: 15px; min-width: 0; }
+.dialog-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 46px; height: 46px; border-radius: 14px;
+  background: var(--dialog-tint); color: var(--dialog-accent);
+  border: 1px solid color-mix(in srgb, var(--dialog-accent) 12%, transparent);
+}
+.dialog-heading-copy { padding-top: 2px; min-width: 0; }
+.dialog-heading h2 { font-size: 1.2rem; line-height: 1.35; letter-spacing: -.45px; color: #1d3730; overflow-wrap: anywhere; }
+.dialog-heading p { margin-top: 5px; font-size: .8125rem; line-height: 1.65; color: #6a7e76; overflow-wrap: anywhere; }
+.dialog-heading .icon-button {
+  width: 36px; height: 36px; margin: 1px -4px 0 0;
+  border: 1px solid #e6ede9; border-radius: 11px; background: #fff; color: #708078;
+}
+.dialog-heading .icon-button:hover:not(:disabled) { background: #f1f6f3; border-color: #cbded1; color: var(--green); }
+.dialog > .company-form { min-height: 0; overflow: hidden; }
+.dialog > .dialog-body { min-height: 0; overflow-y: auto; }
+.dialog .dialog-body { padding: 26px var(--dialog-space); }
+.dialog .company-form-fields { scrollbar-width: thin; scrollbar-color: #c9d9cf transparent; background: #fbfcfb; }
+.dialog .company-form-fields > * { flex-shrink: 0; }
+.dialog .form { gap: 22px; }
+.dialog .form label { gap: 8px; color: #3c5349; font-size: .8125rem; font-weight: 700; line-height: 1.5; min-width: 0; }
+.dialog .form :is(input, select, textarea) {
+  min-height: 46px; border-color: #dce5df; border-radius: 10px;
+  background-color: #fff; color: #294237; font-size: .875rem; font-weight: 500;
+}
+.dialog .form :is(input, select, textarea):hover:not(:disabled) { border-color: #b8cfc0; }
+.dialog .form :is(input, select, textarea):focus { border-color: #4b9073; box-shadow: 0 0 0 3px #14664e10; }
+.dialog .form :is(input, select, textarea):disabled { background-color: #f1f5f2; color: #89988f; border-color: #e4ebe6; }
+.dialog .form :is(input, textarea)::placeholder { color: #91a096; font-weight: 400; }
+.dialog .form-hint { font-size: .75rem; line-height: 1.75; color: #72847a; }
+.dialog .form-divider { background: #e2ebe5; }
+.dialog .dialog-actions {
+  flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin: 0; padding: 18px var(--dialog-space); border-top: 1px solid #e3ebe5; background: #fff;
+}
+.dialog .dialog-actions .button { min-height: 44px; padding: 11px 18px; border-radius: 10px; font-size: .8125rem; white-space: normal; max-width: 100%; }
+.dialog .button.secondary { border-color: #dce6df; background: #fff; color: #426052; }
+.dialog .button.secondary:hover:not(:disabled) { background: #f1f7f3; border-color: #bfd6c6; }
+.dialog .button.primary { box-shadow: 0 2px 5px #14533b18; }
+.dialog .button.primary:hover:not(:disabled) { box-shadow: 0 3px 9px #14533b25; }
+.dialog .search-input { width: 100%; flex-direction: row; }
+.dialog .search-input > svg { top: 50%; transform: translateY(-50%); left: 13px; color: #668674; }
+.dialog .search-input input { padding-left: 40px; }
+.dialog .form .checkbox-label {
+  display: flex; flex-direction: row; align-items: center; gap: 10px;
+  padding: 12px 14px; border: 1px solid #dfe8e1; border-radius: 10px;
+  background: #fff; font-weight: 500; line-height: 1.6;
+}
+.dialog .form .checkbox-label:has(input:checked) { background: #f0f7f2; border-color: #b5d0bf; }
+.dialog .form input:is([type=checkbox], [type=radio]) { accent-color: var(--green); width: 18px; height: 18px; min-height: 18px; margin: 0; flex-shrink: 0; }
+.dialog .form .checkbox-list { padding: 10px; margin-top: 0; gap: 4px; background: #fff; border-radius: 12px; }
+.dialog .form .checkbox-list .checkbox-label { padding: 9px 10px; border-color: transparent; }
+.dialog .form .checkbox-list .checkbox-label:has(input:checked) { border-color: transparent; }
+.dialog .notice { border-radius: 12px; padding: 14px 16px; font-size: .8125rem; }
+.dialog .address-fields { gap: 18px; }
+.dialog .address-section-title { color: #305343; font-size: .875rem; letter-spacing: -.1px; }
+.dialog:has(.address-fields) { width: 660px; }
+.dialog .form .customer-address-card,
+.dialog .form .catalog-sale-mode,
+.dialog .form .order-line {
+  border: 1px solid #dfe8e1; border-radius: 14px; padding: 20px; background: #fff;
+  min-width: 0; margin: 0;
+}
+.dialog .form :is(.customer-address-card, .catalog-sale-mode, .order-line) > legend { padding: 0 8px; margin: 0 0 6px; font-size: .8125rem; font-weight: 800; color: #315b44; }
+.dialog .form .catalog-sale-mode { transition: background-color .15s, border-color .15s; }
+.dialog .form .catalog-sale-mode:has(input[type=checkbox]:checked) { background: #f4faf6; border-color: #bdd8c6; }
+.dialog .form .catalog-sale-mode > .checkbox-label,
+.dialog .form .customer-address-options > .checkbox-label { border: 0; padding: 0; background: transparent; }
+.dialog .form :is(.catalog-sale-mode, .customer-address-options) > .checkbox-label:has(input:checked) { border: 0; background: transparent; }
+.dialog .catalog-sale-mode .form-hint { margin: 8px 0 16px; }
+.dialog.catalog-dialog { width: 1000px; }
+.catalog-identity { display: grid; grid-template-columns: minmax(150px, .6fr) minmax(0, 1.6fr); gap: 18px; }
+.catalog-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.dialog .catalog-modes .catalog-sale-mode { display: flex; flex-direction: column; }
+.dialog .catalog-modes .catalog-sale-mode > label:last-child:not(.checkbox-label) { margin-top: auto; }
+.dialog .password-field > .icon-button { top: 5px; right: 6px; }
+.dialog .stock-current { padding: 16px; border: 1px solid #d4e6da; border-radius: 12px; background: #f0f7f2; line-height: 1.8; }
+.dialog .dialog-section { display: flex; flex-direction: column; gap: 18px; padding: 20px; border: 1px solid #dfe8e1; border-radius: 14px; background: #fff; min-width: 0; }
+.dialog .dialog-section h3 { margin: 0; font-size: .875rem; color: #315b44; font-weight: 800; letter-spacing: -.1px; }
+.dialog .dialog-section-body { display: flex; flex-direction: column; gap: 4px; }
+.dialog-summary-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+.dialog.order-dialog { width: 960px; }
+.dialog .order-line { gap: 18px; }
+.dialog .order-line-total { padding-top: 14px; border-top: 1px solid #edf2ee; font-variant-numeric: tabular-nums; color: #566e5f; }
+.dialog .order-line-total strong { color: #315441; }
+.dialog .order-customer-selected { border-color: #c9dfd1; border-radius: 12px; padding: 16px 18px; background: #f0f7f2; }
+.dialog .order-total { border-radius: 14px; padding: 20px 22px; background: #15533f; color: #e2f0e7; }
+.dialog .order-total strong { color: #fff; font-size: 1.45rem; font-variant-numeric: tabular-nums; letter-spacing: -.6px; }
+.dialog .order-detail-line { border-color: #dfe8e1; border-radius: 14px; padding: 20px; background: #fff; }
+.dialog .order-detail-line .order-line-total { padding-top: 0; border-top: 0; }
+.dialog .table-scroll { border: 1px solid #e1e9e3; border-radius: 12px; background: #fff; }
+.dialog .table-scroll th { color: #688272; background: #f1f6f2; font-size: .75rem; font-weight: 700; }
+.dialog .table-scroll td { font-size: .8125rem; color: #4e695a; }
+.dialog .table-scroll th, .dialog .table-scroll td { padding: 16px 18px; }
+.dialog .container-balances article { border-color: #d5e6db; border-radius: 12px; background: #f2f8f4; padding: 18px; }
+.dialog .container-ledger-controls > label { flex: 1; max-width: 320px; }
+@keyframes dialog-enter { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 760px) {
+  .dialog { --dialog-space: 20px; max-width: calc(100% - 24px); max-height: calc(100dvh - 24px); border-radius: 17px; }
+  .dialog-heading { padding: 20px var(--dialog-space); gap: 12px; }
+  .dialog-heading-main { gap: 12px; }
+  .dialog-icon { width: 40px; height: 40px; border-radius: 12px; }
+  .dialog-icon > svg { width: 20px; height: 20px; }
+  .dialog-heading h2 { font-size: 1.05rem; }
+  .dialog-heading p { font-size: .75rem; line-height: 1.65; }
+  .dialog-heading .icon-button { width: 34px; height: 34px; margin-right: -3px; }
+  .dialog .dialog-body { padding: 22px var(--dialog-space); }
+  .dialog .form { gap: 20px; }
+  .dialog .form :is(input, select, textarea) { font-size: 1rem; }
+  .dialog .dialog-actions { gap: 8px; padding: 16px var(--dialog-space); }
+  .dialog .dialog-actions .button { flex: 1 1 auto; font-size: .8125rem; padding: 11px 13px; }
+  .dialog .form :is(.customer-address-card, .catalog-sale-mode, .order-line) { padding: 16px; border-radius: 12px; }
+  .catalog-identity, .catalog-modes { grid-template-columns: 1fr; }
+  .dialog .order-total { padding: 18px; gap: 12px; }
+  .dialog .order-total strong { font-size: 1.3rem; }
+  .dialog .order-detail-line { padding: 16px; }
+  .dialog .dialog-section { padding: 16px; border-radius: 12px; }
+  .dialog-summary-grid { grid-template-columns: 1fr; }
+  .dialog .order-customer-selected { align-items: flex-start; }
+  .dialog .container-ledger-controls > label { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { .dialog[open], .dialog .form .catalog-sale-mode { animation: none; transition: none; } }

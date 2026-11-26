@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+  -v app_password="$ONENTREGA_APP_PASSWORD" <<'SQL'
+CREATE ROLE onentrega_app LOGIN PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+GRANT CONNECT ON DATABASE onentrega TO onentrega_app;
+GRANT USAGE ON SCHEMA public TO onentrega_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE onentrega_migrator IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO onentrega_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE onentrega_migrator IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO onentrega_app;
+SQL

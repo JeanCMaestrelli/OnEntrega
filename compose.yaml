@@ -1,0 +1,21 @@
+name: onentrega
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: onentrega_migrator
+      POSTGRES_DB: onentrega
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env}
+      ONENTREGA_APP_PASSWORD: ${ONENTREGA_APP_PASSWORD:?Configure ONENTREGA_APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - onentrega_postgres:/var/lib/postgresql
+      - ./infra/postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U onentrega_migrator -d onentrega"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+volumes:
+  onentrega_postgres:
