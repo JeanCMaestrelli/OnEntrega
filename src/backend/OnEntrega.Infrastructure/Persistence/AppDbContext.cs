@@ -106,15 +106,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             e.Property(x => x.AllowContainerReturnLater).HasDefaultValue(false);
             e.Property(x => x.ContainerPolicyVersion).HasDefaultValue(1L);
             e.Property(x => x.Version).IsConcurrencyToken();
-            e.HasIndex(x => new { x.TenantId, x.Name });
+            e.HasIndex(x => new { x.TenantId, x.Name, x.Id });
             e.HasIndex(x => new { x.TenantId, x.PhoneNumber });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
         });
         b.Entity<CustomerAddress>(e =>
         {
-            e.ToTable("customer_addresses"); e.HasKey(x => x.Id);
-            e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.ToTable("customer_addresses", t => t.HasCheckConstraint("ck_customer_address_primary_active", "NOT is_primary OR is_active")); e.HasKey(x => x.Id);
+            e.HasAlternateKey(x => new { x.TenantId, x.CustomerId, x.Id });
             e.Property(x => x.Label).HasMaxLength(80);
             e.Property(x => x.PostalCode).HasMaxLength(8);
             e.Property(x => x.Street).HasMaxLength(160);
@@ -124,7 +124,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             e.Property(x => x.State).HasMaxLength(2);
             e.Property(x => x.Complement).HasMaxLength(160);
             e.Property(x => x.Reference).HasMaxLength(300);
-            e.HasIndex(x => new { x.TenantId, x.CustomerId });
+            e.HasIndex(x => new { x.TenantId, x.CustomerId }).IsUnique()
+                .HasFilter("is_active AND is_primary").HasDatabaseName("ux_customer_addresses_primary");
             e.HasOne<Customer>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
@@ -142,6 +143,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             e.Property(x => x.ExchangePrice).HasPrecision(12, 2); e.Property(x => x.FullContainerPrice).HasPrecision(12, 2);
             e.Property(x => x.EmptyContainerPrice).HasPrecision(12, 2); e.Property(x => x.Version).IsConcurrencyToken();
             e.HasIndex(x => new { x.TenantId, x.Code }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.Name, x.Id });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
         });
@@ -165,6 +167,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             e.HasKey(x => new { x.TenantId, x.Id });
             e.Property(x => x.Kind).HasMaxLength(10); e.Property(x => x.Reason).HasMaxLength(500); e.Property(x => x.RequestHash).HasMaxLength(64);
             e.HasIndex(x => new { x.TenantId, x.UnitId, x.OccurredAt, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.UnitId, x.ProductId, x.OccurredAt, x.Id }).HasDatabaseName("ix_stock_product_history");
             e.HasOne<Unit>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnitId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Product>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProductId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<TenantMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ActorMembershipId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -203,13 +206,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             });
             e.HasKey(x => new { x.TenantId, x.Id }); e.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.UnitId, x.CreatedAt, x.Id }); e.Property(x => x.Version).IsConcurrencyToken();
+            e.HasIndex(x => new { x.TenantId, x.UnitId, x.Status, x.CreatedAt, x.Id }).HasDatabaseName("ix_orders_unit_status_created");
+            e.HasIndex(x => new { x.TenantId, x.CustomerId, x.UnitId, x.CreatedAt, x.Id }).HasDatabaseName("ix_orders_customer_history");
             e.Property(x => x.CustomerName).HasMaxLength(160); e.Property(x => x.CustomerPhoneNumber).HasMaxLength(11);
             e.Property(x => x.Source).HasMaxLength(16); e.Property(x => x.Status).HasMaxLength(16);
             e.Property(x => x.PaymentTiming).HasMaxLength(16); e.Property(x => x.PaymentMethod).HasMaxLength(16);
             e.Property(x => x.Total).HasPrecision(12, 2); e.Property(x => x.Notes).HasMaxLength(1000); e.Property(x => x.CancellationReason).HasMaxLength(500);
             e.HasOne<Unit>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnitId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Customer>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne<CustomerAddress>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerAddressId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CustomerAddress>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId, x.CustomerAddressId }).HasPrincipalKey(x => new { x.TenantId, x.CustomerId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.OwnsOne(x => x.Address, a =>
             {
                 a.WithOwner().HasForeignKey("TenantId", "OrderId");
@@ -226,6 +231,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
         {
             e.ToTable("order_items", t => t.HasCheckConstraint("ck_order_item", "quantity > 0 AND position >= 0 AND product_version > 0 AND unit_price > 0 AND line_total = quantity * unit_price AND deferred_container_quantity >= 0 AND deferred_container_quantity <= quantity AND mode IN ('exchange','full_container','empty_container') AND (mode = 'exchange' OR deferred_container_quantity = 0)"));
             e.HasKey(x => new { x.TenantId, x.Id }); e.HasIndex(x => new { x.TenantId, x.OrderId, x.ProductId, x.Mode }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.OrderId, x.Position }).IsUnique();
             e.Property(x => x.ProductName).HasMaxLength(160); e.Property(x => x.ProductCode).HasMaxLength(40); e.Property(x => x.Mode).HasMaxLength(16);
             e.Property(x => x.UnitPrice).HasPrecision(12, 2); e.Property(x => x.LineTotal).HasPrecision(12, 2);
             e.HasOne<OnEntrega.Domain.Catalog.Product>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProductId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -233,7 +239,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
         });
         b.Entity<OrderEvent>(e =>
         {
-            e.ToTable("order_events", t => t.HasCheckConstraint("ck_order_event", "version > 0 AND kind IN ('created','updated','cancelled')"));
+            e.ToTable("order_events", t =>
+            {
+                t.HasCheckConstraint("ck_order_event", "version > 0 AND kind IN ('created','updated','cancelled')");
+                t.HasCheckConstraint("ck_order_event_snapshot", "jsonb_typeof(snapshot_json) = 'object' AND snapshot_json @> jsonb_build_object('id', order_id::text, 'version', version)");
+            });
             e.HasKey(x => new { x.TenantId, x.Id }); e.HasIndex(x => new { x.TenantId, x.OrderId, x.Version }).IsUnique();
             e.Property(x => x.Kind).HasMaxLength(16); e.Property(x => x.ActorName).HasMaxLength(256); e.Property(x => x.RequestHash).HasMaxLength(64);
             e.Property(x => x.SnapshotJson).HasColumnType("jsonb");

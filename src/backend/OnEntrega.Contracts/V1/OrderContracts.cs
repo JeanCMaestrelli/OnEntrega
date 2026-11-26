@@ -30,3 +30,5 @@ public sealed record OrderSummary(Guid Id, long Number, string CustomerName, str
 public sealed record OrderPage(OrderSummary[] Items, int Total, int Page, int PageSize);
 public sealed record OrderEventResponse(Guid Id, string Kind, long Version, string ActorName, DateTimeOffset OccurredAt, OrderResponse Snapshot);
 public sealed record OrderEventPage(OrderEventResponse[] Items, int Total, int Page, int PageSize);
+public sealed record OrderEventSummaryResponse(Guid Id, string Kind, long Version, string ActorName, DateTimeOffset OccurredAt);
+public sealed record OrderEventSummaryPage(OrderEventSummaryResponse[] Items, int Total, int Page, int PageSize);

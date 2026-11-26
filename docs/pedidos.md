@@ -25,6 +25,8 @@ Enquanto aguardam distribuição, os pedidos podem ser editados. A edição é u
 
 O histórico registra cadastro, edições e cancelamento, com responsável e data. O servidor preserva uma cópia completa de cada versão para auditoria.
 
+A grade consulta o histórico com `summaryOnly=true`: lê apenas versão, ação, responsável e data, sem carregar os documentos JSON de cada versão. A consulta completa permanece disponível para compatibilidade e recuperação de operações já confirmadas.
+
 Cancelar exige motivo e preserva o pedido e todo o histórico. Pedidos cancelados não podem ser reeditados nem cancelados novamente como uma nova operação. Cancelar um pedido desta fila não devolve produtos ao estoque nem cria estorno financeiro, pois esses efeitos ainda não ocorreram.
 
 ## Estoque, recipientes e entregas
@@ -53,6 +55,7 @@ Rotas sob `/api/v1/tenants/{tenantId}`:
 | `GET /orders?unitId=...&status=pending&search=...&customerId=...&page=1&pageSize=20` | Fila, filtros opcionais e paginação |
 | `GET /orders/{id}` | Conteúdo atual com dados copiados e itens |
 | `GET /orders/{id}/events?page=1&pageSize=20` | Histórico paginado com cópia completa de cada versão |
+| `GET /orders/{id}/events?summaryOnly=true&page=1&pageSize=20` | Histórico paginado somente com metadados; usado pela grade da central |
 | `POST /orders` | `{ operationId, details }` |
 | `PUT /orders/{id}` | `{ operationId, expectedVersion, details }`; somente pendentes |
 | `POST /orders/{id}/cancel` | `{ operationId, expectedVersion, reason }`; somente pendentes |

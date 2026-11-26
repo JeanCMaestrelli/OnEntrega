@@ -503,6 +503,8 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "Code")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "Name", "Id");
+
                     b.ToTable("catalog_products", null, t =>
                         {
                             t.HasCheckConstraint("ck_catalog_products_active_modes", "NOT is_active OR exchange_price IS NOT NULL OR full_container_price IS NOT NULL OR empty_container_price IS NOT NULL");
@@ -711,9 +713,9 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "Name");
-
                     b.HasIndex("TenantId", "PhoneNumber");
+
+                    b.HasIndex("TenantId", "Name", "Id");
 
                     b.ToTable("customers", null, t =>
                         {
@@ -798,9 +800,15 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "CustomerId");
+                    b.HasIndex("TenantId", "CustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_addresses_primary")
+                        .HasFilter("is_active AND is_primary");
 
-                    b.ToTable("customer_addresses", (string)null);
+                    b.ToTable("customer_addresses", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_address_primary_active", "NOT is_primary OR is_active");
+                        });
                 });
 
             modelBuilder.Entity("OnEntrega.Domain.Fleet.Vehicle", b =>
@@ -971,6 +979,9 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "UnitId", "OccurredAt", "Id");
 
+                    b.HasIndex("TenantId", "UnitId", "ProductId", "OccurredAt", "Id")
+                        .HasDatabaseName("ix_stock_product_history");
+
                     b.ToTable("unit_stock_movements", null, t =>
                         {
                             t.HasCheckConstraint("ck_unit_stock_movement_after", "full_after >= 0 AND empty_after >= 0 AND full_after::bigint - full_delta >= 0 AND empty_after::bigint - empty_delta >= 0");
@@ -1093,14 +1104,18 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasKey("TenantId", "Id");
 
-                    b.HasIndex("TenantId", "CustomerAddressId");
-
-                    b.HasIndex("TenantId", "CustomerId");
-
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "CustomerId", "CustomerAddressId");
+
                     b.HasIndex("TenantId", "UnitId", "CreatedAt", "Id");
+
+                    b.HasIndex("TenantId", "CustomerId", "UnitId", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_orders_customer_history");
+
+                    b.HasIndex("TenantId", "UnitId", "Status", "CreatedAt", "Id")
+                        .HasDatabaseName("ix_orders_unit_status_created");
 
                     b.ToTable("orders", null, t =>
                         {
@@ -1169,6 +1184,8 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                     b.ToTable("order_events", null, t =>
                         {
                             t.HasCheckConstraint("ck_order_event", "version > 0 AND kind IN ('created','updated','cancelled')");
+
+                            t.HasCheckConstraint("ck_order_event_snapshot", "jsonb_typeof(snapshot_json) = 'object' AND snapshot_json @> jsonb_build_object('id', order_id::text, 'version', version)");
                         });
                 });
 
@@ -1237,6 +1254,9 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                     b.HasKey("TenantId", "Id");
 
                     b.HasIndex("TenantId", "ProductId");
+
+                    b.HasIndex("TenantId", "OrderId", "Position")
+                        .IsUnique();
 
                     b.HasIndex("TenantId", "OrderId", "ProductId", "Mode")
                         .IsUnique();
@@ -1614,13 +1634,6 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("OnEntrega.Domain.Orders.Order", b =>
                 {
-                    b.HasOne("OnEntrega.Domain.Customers.CustomerAddress", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "CustomerAddressId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("OnEntrega.Domain.Customers.Customer", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "CustomerId")
@@ -1632,6 +1645,13 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "UnitId")
                         .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Customers.CustomerAddress", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CustomerId", "CustomerAddressId")
+                        .HasPrincipalKey("TenantId", "CustomerId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

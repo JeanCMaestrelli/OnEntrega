@@ -78,7 +78,9 @@ public static class CustomerEndpoints
         request = request with { Name = RegistrationText.Upper(request.Name), PhoneNumber = NormalizePhone(request.PhoneNumber),
             Notes = Text(request.Notes), Addresses = Normalize(request.Addresses) };
         if (Validate(request, request.PhoneNumber, request.Addresses) is { } error) return error;
-        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == customerId, ct);
+        // Serialize address changes for this customer before releasing the unique primary-address slot.
+        var customer = await db.Customers.FromSqlInterpolated($"SELECT * FROM customers WHERE tenant_id = {ctx.TenantId!.Value} AND id = {customerId} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
         if (customer is null) return Results.NotFound();
         if (customer.Version != request.ExpectedVersion) return Conflict();
         var creditChanged = request.AllowPayLater.HasValue && customer.AllowPayLater != request.AllowPayLater;
@@ -87,6 +89,9 @@ public static class CustomerEndpoints
         if (containersChanged && !MayChangeContainers(ctx)) return Results.Forbid();
         var addresses = await db.CustomerAddresses.Where(a => a.CustomerId == customerId && a.IsActive).ToArrayAsync(ct);
         if (request.Addresses.Any(a => a.Id.HasValue && !addresses.Any(old => old.Id == a.Id))) return InvalidAddresses();
+        // The enclosing tenant transaction keeps this intermediate state invisible and rolls it back on failure.
+        foreach (var old in addresses) old.IsPrimary = false;
+        await db.SaveChangesAsync(ct);
         foreach (var old in addresses.Where(old => !request.Addresses.Any(a => a.Id == old.Id))) { old.IsActive = false; old.IsPrimary = false; }
         foreach (var address in request.Addresses)
         {

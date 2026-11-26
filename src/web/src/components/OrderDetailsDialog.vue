@@ -22,7 +22,7 @@ onScopeDispose(() => { disposed = true; controller?.abort() })
 async function load() {
   controller?.abort(); const current = new AbortController(); controller = current; loading.value = true; error.value = ''
   try {
-    const [record, history] = await Promise.all([api<Order>(base, { signal: current.signal }), api<OrderEventPage>(base + '/events?page=' + page.value, { signal: current.signal })])
+    const [record, history] = await Promise.all([api<Order>(base, { signal: current.signal }), api<OrderEventPage>(base + '/events?summaryOnly=true&page=' + page.value, { signal: current.signal })])
     if (disposed || current.signal.aborted) return
     order.value = record; events.value = history
   } catch (e) { if (!disposed && !current.signal.aborted) error.value = errorMessage(e) }

@@ -73,13 +73,19 @@ public static class OrderEndpoints
         var order = await Visible(db, ctx).AsNoTracking().Include(o => o.Items).SingleOrDefaultAsync(o => o.Id == orderId, ct);
         return order is null ? Results.NotFound() : Results.Ok(Response(order));
     }
-    private static async Task<IResult> Events(Guid orderId, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
+    private static async Task<IResult> Events(Guid orderId, int? page, int? pageSize, bool? summaryOnly, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         if (!await Visible(db, ctx).AnyAsync(o => o.Id == orderId, ct)) return Results.NotFound();
         var number = page ?? 1; var size = pageSize ?? 20;
         if (!ValidPage(number, size)) return Results.BadRequest();
         var query = db.OrderEvents.AsNoTracking().Where(e => e.OrderId == orderId);
         var total = await query.CountAsync(ct);
+        if (summaryOnly == true)
+        {
+            var summaries = await query.OrderByDescending(e => e.Version).Skip((number - 1) * size).Take(size)
+                .Select(e => new OrderEventSummaryResponse(e.Id, e.Kind, e.Version, e.ActorName, e.OccurredAt)).ToArrayAsync(ct);
+            return Results.Ok(new OrderEventSummaryPage(summaries, total, number, size));
+        }
         var events = await query.OrderByDescending(e => e.Version).Skip((number - 1) * size).Take(size).ToArrayAsync(ct);
         return Results.Ok(new OrderEventPage(events.Select(e => new OrderEventResponse(e.Id, e.Kind, e.Version, e.ActorName, e.OccurredAt, JsonSerializer.Deserialize<OrderResponse>(e.SnapshotJson, Json)!)).ToArray(), total, number, size));
     }

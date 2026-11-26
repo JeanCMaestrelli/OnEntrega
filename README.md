@@ -17,6 +17,7 @@ Plataforma SaaS multitenant para distribuidores de gás e água coordenarem pedi
 4. [Execução e implementação atual](docs/desenvolvimento.md): ambiente local, migrations, autenticação, endpoints e testes.
 5. [Central web em Vue](docs/central-web.md): telas disponíveis, desenvolvimento, build e testes de navegador.
 6. [Checkpoint e revisão de segurança de 26/11/2026](docs/revisao-seguranca-2026-11-26.md): isolamento entre empresas, correções, validação e cópia de segurança verificada.
+7. [Revisão de índices, constraints e JSON de 26/11/2026](docs/revisao-banco-2026-11-26.md): planos medidos com RLS, melhorias de consulta e integridade e análise do histórico JSON.
 
 ## Situação
 
