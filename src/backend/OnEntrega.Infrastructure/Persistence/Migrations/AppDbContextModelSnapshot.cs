@@ -859,8 +859,6 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("TenantId", "Id");
-
                     b.HasIndex("TenantId", "Plate")
                         .IsUnique();
 
@@ -989,6 +987,110 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_unit_stock_movement_direction", "kind = 'count' OR (kind = 'entry' AND full_delta >= 0 AND empty_delta >= 0 AND (full_delta > 0 OR empty_delta > 0)) OR (kind = 'exit' AND full_delta <= 0 AND empty_delta <= 0 AND (full_delta < 0 OR empty_delta < 0))");
 
                             t.HasCheckConstraint("ck_unit_stock_movement_kind", "kind IN ('entry','exit','count')");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.OperationalShift", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CloseRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("close_requested_at");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedByMembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_membership_id");
+
+                    b.Property<string>("ClosingNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("closing_note");
+
+                    b.Property<string>("DriverName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("driver_name");
+
+                    b.Property<Guid>("DriverUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("driver_user_id");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_id");
+
+                    b.Property<DateTimeOffset>("OpenedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("opened_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_id");
+
+                    b.Property<string>("VehicleName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("vehicle_name");
+
+                    b.Property<string>("VehiclePlate")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("vehicle_plate");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("DriverUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_shift_active_driver")
+                        .HasFilter("status <> 'closed'");
+
+                    b.HasIndex("TenantId", "ClosedByMembershipId");
+
+                    b.HasIndex("TenantId", "VehicleId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_shift_active_vehicle")
+                        .HasFilter("status <> 'closed'");
+
+                    b.HasIndex("TenantId", "MembershipId", "DriverUserId");
+
+                    b.HasIndex("TenantId", "VehicleId", "OpenedAt");
+
+                    b.HasIndex("TenantId", "UnitId", "OpenedAt", "Id");
+
+                    b.ToTable("operational_shifts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shift_state", "status IN ('open','closing','closed') AND version > 0 AND (status <> 'open') = (close_requested_at IS NOT NULL) AND (status = 'closed') = (closed_at IS NOT NULL) AND (status = 'closed') = (closed_by_membership_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_shift_times", "(close_requested_at IS NULL OR close_requested_at >= opened_at) AND (closed_at IS NULL OR closed_at >= close_requested_at)");
                         });
                 });
 
@@ -1628,6 +1730,36 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "UnitId")
                         .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.OperationalShift", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ClosedByMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OnEntrega.Domain.Access.Unit", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Fleet.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "VehicleId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MembershipId", "DriverUserId")
+                        .HasPrincipalKey("TenantId", "Id", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

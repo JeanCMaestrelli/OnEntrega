@@ -12,6 +12,7 @@ public static class SessionEndpoints
     public static void MapSessionEndpoints(this WebApplication app)
     {
         app.MapGet("/api/v1/me", Me).RequireAuthorization();
+        app.MapGet("/api/v1/me/active-shift", ShiftEndpoints.ActiveReference).RequireAuthorization();
         app.MapGet("/api/v1/platform/tenants", ListTenants).RequireAuthorization("PlatformAdmin");
         app.MapGet("/api/v1/platform/users", ListUsers).RequireAuthorization("PlatformAdmin");
         app.MapGet("/api/v1/platform/team", ListPlatformTeam).RequireAuthorization("PlatformAdmin");

@@ -62,9 +62,13 @@ public static class VehicleEndpoints
     {
         request = request with { Name = RegistrationText.Upper(request.Name), Plate = NormalizePlate(request.Plate) };
         if (Validate(request, request.Plate) is { } error) return error;
-        var vehicle = await Accessible(db, ctx).SingleOrDefaultAsync(v => v.Id == vehicleId, ct);
+        var vehicle = await db.Vehicles.FromSqlInterpolated($"SELECT * FROM vehicles WHERE id = {vehicleId} FOR UPDATE")
+            .SingleOrDefaultAsync(v => ctx.AllUnits || ctx.UnitIds.ToArray().Contains(v.UnitId), ct);
         if (vehicle is null || !ctx.CanAccessUnit(request.UnitId)) return Results.NotFound();
         if (vehicle.Version != request.ExpectedVersion) return Conflict();
+        if ((!request.IsActive || request.UnitId != vehicle.UnitId)
+            && await db.OperationalShifts.AnyAsync(s => s.VehicleId == vehicleId && s.Status != "closed", ct))
+            return Results.Conflict(new { code = "vehicle_active_shift" });
         if (!await ActiveUnit(db, request.UnitId, ct)) return InvalidUnit();
         if (await db.Vehicles.AnyAsync(v => v.Id != vehicleId && v.Plate == request.Plate, ct)) return DuplicatePlate();
         vehicle.Name = request.Name; vehicle.Plate = request.Plate; vehicle.Type = request.Type;

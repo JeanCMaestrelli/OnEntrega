@@ -6,6 +6,12 @@ work/
 .env
 .env.*
 !.env.example
+*.pfx
+*.p12
+*.key
+*.jks
+*.keystore
+*.credential.xml
 **/appsettings.Local.json
 .vs/
 .idea/

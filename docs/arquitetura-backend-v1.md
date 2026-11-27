@@ -136,7 +136,9 @@ Autenticação concreta ainda será escolhida. Proposta: web e API na mesma orig
 
 No piloto, garantir atomicamente uma única jornada ativa por identidade global do entregador, entre todas as empresas e filiais. A abertura exige conexão, vínculo/perfil e unidade autorizados, além de veículo da filial. A restrição global no banco deve impedir que duas requisições simultâneas abram jornadas em empresas distintas; consultar apenas os turnos visíveis sob o tenant atual não basta. Manter o isolamento e não revelar dados operacionais da outra empresa ao informar indisponibilidade.
 
-Jornadas em fechamento ou com pendências mantêm a exclusividade. Sair da sessão, trocar a empresa na interface ou perder comunicação não libera a jornada. O encerramento definitivo, com entregas resolvidas, carga conferida e pendências de sincronização/conferência tratadas, libera a identidade na mesma transação que conclui o fechamento. Atribuições e sugestões usam apenas a empresa/filial da jornada ativa. Essa regra está acordada para implementação futura no módulo Operations.
+Jornadas em fechamento ou com pendências mantêm a exclusividade. Sair da sessão, trocar a empresa na interface ou perder comunicação não libera a jornada. O encerramento definitivo, com entregas resolvidas, carga conferida e pendências de sincronização/conferência tratadas, libera a identidade na mesma transação que conclui o fechamento. Atribuições e sugestões usam apenas a empresa/filial da jornada ativa.
+
+Implementação inicial de 26/11/2026: `operational_shifts` com RLS forçado, FK composta entre empresa/vínculo/identidade, unicidade parcial global do entregador e unicidade do veículo para estados `open` e `closing`. Abertura conectada, horários do servidor, versão otimista, ID de operação para repetição e auditoria; abertura bloqueia alterações de filial/situação do veículo enquanto ocupado. O app recupera seu turno e solicita o fechamento, e a central confirma o encerramento manual. A descoberta pré-tenant retorna apenas a referência do próprio turno ativo, sem nomes ou dados operacionais de outra empresa. Carga, atribuições e sincronização ainda não existem; suas verificações obrigatórias devem ser integradas ao fechamento antes do despacho operacional.
 
 ### Atribuir um pedido
 
@@ -260,8 +262,48 @@ O mesmo cuidado vale para uma tarefa enviada cuja recepção/aceite ainda não f
 - Eventos contêm identificação, versão e dados mínimos. A central busca estado atualizado quando necessário.
 - Reconexão e lacunas levam à consulta de estado, não à suposição de que todos os eventos foram recebidos.
 - Persistir última localização antes de apresentá-la como atual; sequência e turno impedem que envio antigo sobrescreva posição mais recente.
-- Listar e filtrar entregadores dentro da filial em operação. Candidatos devem ter turno e veículo da mesma filial do pedido, estoque e disponibilidade; calcular tempo estimado via provedor de rotas quando definido. Atribuição manual deve repetir a validação de filial no servidor.
+- Listar e filtrar entregadores dentro da filial em operação. Candidatos devem ter turno e veículo da mesma filial do pedido, estoque e disponibilidade; calcular tempo estimado via integração de rotas descrita abaixo. Atribuição manual deve repetir a validação de filial no servidor.
 - Sem rota disponível, indicar limitação e permitir decisão manual, sem rotular distância em linha reta como tempo de chegada.
+
+### 8.1 Mapas, rotas e migração de provedor
+
+Decisão confirmada em 26/11/2026, ainda sem implementação: usar MapLibre + OpenFreeMap na central Vue e no aplicativo Flutter, com Geoapify para cálculo de rotas e geocodificação de endereços. Preparar as integrações para migrar para Google Maps caso o crescimento e as necessidades operacionais justifiquem. O piloto exibirá percurso, distância e duração estimada; navegação por voz, recálculo automático e mapas/rotas offline ficam para outra etapa. Waze não integra este recorte.
+
+Critério comercial confirmado: considerar um plano pago dessa solução somente depois de validar seu funcionamento no piloto, se oferecer estabilidade adequada e custo total inferior ao Google para o mesmo uso. O crescimento não obriga migrar para Google; manter o fornecedor que atender melhor aos critérios. Esta decisão não autoriza nem inicia uma contratação.
+
+No piloto, medir acerto dos destinos nas áreas atendidas, adequação das rotas para motos e caminhonetes, latência, erros, indisponibilidade e consumo diário e em picos. Antes de contratar, comparar mapas, rotas, geocodificação, suporte, quotas, excedentes, câmbio e impostos com a oferta Google vigente, incluindo as franquias gratuitas de cada fornecedor. Definir o nível de disponibilidade e atendimento necessário com base na operação observada, sem pressupor que um plano pago seja sempre mais barato ou suficiente.
+
+A disponibilidade deve ser avaliada por serviço: pagar Geoapify para rotas/geocodificação não acrescenta SLA à instância pública do OpenFreeMap. Na consulta de 26/11/2026, o [OpenFreeMap não oferece SLA](https://openfreemap.org/), e a [Geoapify informa SLA mensal padrão de 99,5% nos planos pagos](https://www.geoapify.com/pricing/), com condições superiores sob negociação. Se for necessário contratar também o fornecimento do mapa, avaliar um serviço de tiles compatível com MapLibre, como os [mapas da Geoapify](https://apidocs.geoapify.com/docs/maps/map-tiles/), considerando seu consumo no custo total. Essa opção permanece para avaliação após o piloto e não substitui o OpenFreeMap nesta definição inicial. Revalidar condições e cobertura contratual antes de qualquer contratação.
+
+Separar três responsabilidades:
+
+| Responsabilidade | Piloto | Evolução para Google |
+| --- | --- | --- |
+| Exibir mapa, marcadores e percurso | Adaptadores MapLibre com mapas OpenFreeMap no Vue e no Flutter | Adaptadores dos SDKs Google em cada interface |
+| Calcular percurso pelas ruas | Adaptador Geoapify na infraestrutura .NET | Adaptador Google Routes na infraestrutura .NET |
+| Converter endereço em coordenadas | Adaptador Geoapify na infraestrutura .NET | Adaptador Google Geocoding na infraestrutura .NET |
+
+Os componentes de negócio usam contratos próprios. Como referência para a implementação, `IRouteService` recebe origem, destino e modalidade de transporte; devolve coordenadas do percurso, distância em metros, duração em segundos, origem do resultado e atribuições exigidas. `IGeocodingService` devolve candidatos com precisão/confiança quando disponível, origem e regras de validade. Resultados aproximados exigem confirmação do destino; CEP sozinho não identifica a casa. Mapear explicitamente capacidades por provedor e rejeitar modalidade não suportada, sem converter silenciosamente motocicleta em automóvel.
+
+Manter os DTOs externos e a conversão de formatos dentro dos adaptadores. Representar pontos nos contratos por latitude/longitude WGS84 explícitas, sem depender da ordem de arrays, polylines ou classes de um SDK. A interface traduz esses pontos para seu renderizador. Pedidos, estoque, permissões, jornadas, coleta de GPS e sincronização não dependem desses SDKs nem de IDs externos para sua identidade.
+
+Selecionar um perfil de mapas por configuração de ambiente, validado no servidor e informado aos clientes autenticados. O perfil agrupa renderização, rotas e geocodificação compatíveis. A troca futura exige implementar os adaptadores Google, configurar credenciais e validar Vue/Flutter; não é apenas substituir uma URL de tiles. Não habilitar combinações arbitrárias ou fallback automático entre fornecedores.
+
+As políticas atuais do Google exigem que resultados de Routes e Geocoding exibidos em um mapa usem um mapa Google. Também restringem armazenamento e reutilização dos resultados. O perfil Google deverá usar seus renderizadores e respeitar atribuições e validade de cache. Não transportar resultados restritos desse perfil para o mapa do piloto. Revalidar as políticas na implementação e na migração. Ver [políticas de Routes](https://developers.google.com/maps/documentation/routes/policies) e [políticas de Geocoding](https://developers.google.com/maps/documentation/geocoding/policies).
+
+Endereços informados pelos clientes e amostras de GPS coletadas pelo aplicativo permanecem dados operacionais do OnEntrega, sujeitos às permissões e à política de retenção. Coordenadas e trajetos obtidos de fornecedores devem conservar sua procedência e, quando armazenados, horário de obtenção e expiração aplicável. Separar esses resultados dos dados próprios; não assumir que normalizar o formato autoriza armazenamento permanente ou reutilização em outro fornecedor. Persistir metadados consultados em colunas próprias e só guardar respostas externas quando houver necessidade e permissão, sem criar dependência de JSON bruto.
+
+Requisitos para a implementação:
+
+- A API valida empresa, filial, jornada e pedido antes de consultar uma rota. O aplicativo acessa apenas tarefas atribuídas à sua jornada; a central respeita suas unidades autorizadas. Localização e cálculo de rota não ampliam acesso entre filiais ou empresas.
+- Se houver cache autorizado, sua chave inclui empresa, escopo operacional, provedor, modalidade e entradas relevantes. Isolar também cache móvel e consultas pendentes ao trocar de conta/contexto. Respostas atrasadas não podem aparecer na operação seguinte.
+- Chamadas de rotas/geocodificação saem da API por destinos configurados no servidor, com timeout e limites próprios. Não expor um proxy genérico. Enviar apenas os dados necessários, sem nomes, telefones ou identificação interna da empresa.
+- Guardar credenciais dos serviços de backend fora do repositório e dos clientes. Chaves necessárias aos SDKs web/móveis têm restrições próprias de domínio/aplicativo e de APIs, separadas das chaves do servidor e por ambiente.
+- Medir consumo, falhas e latência por empresa e provedor; configurar quotas e alertas de custo. Evitar recalcular a rota a cada amostra GPS. Definir critérios de atualização antes de habilitar recálculo.
+- Falha ou esgotamento da quota de mapas não bloqueia o registro de entregas, estoque ou a fila de sincronização. Mostrar indisponibilidade e a idade da última posição/estimativa. Uma linha reta não deve ser apresentada como rota pelas ruas.
+- Validar contratos dos adaptadores, isolamento inclusive em cache, atribuições visuais, coordenadas, modalidades suportadas e indisponibilidade. Antes de uma migração, conferir em Vue, Android e iPhone que troca de mapa preserva pedidos, jornada e operações locais pendentes.
+
+Criar as interfaces e os adaptadores junto dos primeiros casos de uso reais de mapas; este registro não acrescenta serviços vazios, dependências, credenciais ou migrations antecipadas. Referências do piloto: [OpenFreeMap com MapLibre](https://openfreemap.org/quick_start/) e [Geoapify Routing](https://apidocs.geoapify.com/docs/routing/).
 
 ## 9. Implantação e operação propostas
 
@@ -274,7 +316,7 @@ O mesmo cuidado vale para uma tarefa enviada cuja recepção/aceite ainda não f
 - Indicadores iniciais: operações aguardando sincronização/revisão, atraso da outbox, comunicação dos veículos, conflitos de estoque e falhas de autenticação.
 - Revalidar assinatura/módulos no servidor. Registros offline anteriores a suspensão exigem recuperação auditada, não descarte nem liberação irrestrita.
 
-Hospedagem, autenticação, mapas, notificações e limites de retenção continuam em aberto. Não introduzir Redis, broker ou cluster sem uma necessidade medida.
+O provedor de mapas do piloto e a preparação para Google estão definidos na seção 8.1; a integração ainda será implementada. Hospedagem, notificações e limites de retenção continuam a detalhar. A autenticação existente está descrita no guia de desenvolvimento. Não introduzir Redis, broker ou cluster sem uma necessidade medida.
 
 ## 10. Validação antes do piloto
 

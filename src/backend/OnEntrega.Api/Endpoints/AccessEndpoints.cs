@@ -33,6 +33,7 @@ public static class AccessEndpoints
         tenant.MapInventoryEndpoints();
         tenant.MapContainerEndpoints();
         tenant.MapOrderEndpoints();
+        tenant.MapShiftEndpoints();
         tenant.MapGet("/context", (TenantContext ctx) => Results.Ok(new ContextResponse(
             ctx.TenantId!.Value, ctx.MembershipId!.Value, ctx.AllUnits,
             ctx.UnitIds.ToArray(), ctx.Permissions.Order().ToArray())));
@@ -178,6 +179,8 @@ public static class AccessEndpoints
         db.RolePermissions.AddRange(new[] { attendantRole, driverRole }.Select(r => new RolePermission
             { TenantId = company.Id, RoleId = r.Id, Permission = Permissions.UnitsRead }));
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.VehiclesRead });
+        db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.ShiftsRead });
+        db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = driverRole.Id, Permission = Permissions.ShiftsOperate });
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.CatalogRead });
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.InventoryRead });
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.CustomerContainersRead });
@@ -345,7 +348,8 @@ public static class AccessEndpoints
         if (!ctx.AllUnits) return Results.Forbid();
         request = request with { Name = RegistrationText.Upper(request.Name) };
         if (Validate(request) is { } error) return error;
-        var member = await db.Memberships.SingleOrDefaultAsync(m => m.Id == membershipId && m.IsActive, ct);
+        var member = await db.Memberships.FromSqlInterpolated($"SELECT * FROM tenant_memberships WHERE id = {membershipId} FOR UPDATE")
+            .SingleOrDefaultAsync(m => m.IsActive, ct);
         if (member is null) return Results.NotFound();
         if (member.Version != request.ExpectedVersion) return MemberVersionConflict();
         var ids = request.AllUnits ? [] : request.UnitIds?.Distinct().ToArray() ?? [];
@@ -385,7 +389,7 @@ public static class AccessEndpoints
         if (!ctx.AllUnits) return Results.Forbid();
         if (membershipId == ctx.MembershipId)
             return Results.Problem(statusCode: 400, title: "Não é permitido revogar seu próprio vínculo nesta operação.");
-        var member = await db.Memberships.SingleOrDefaultAsync(m => m.Id == membershipId, ct);
+        var member = await db.Memberships.FromSqlInterpolated($"SELECT * FROM tenant_memberships WHERE id = {membershipId} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (member is null) return Results.NotFound();
         member.IsActive = false; member.Version++;
         Audit(db, member.TenantId, ctx.UserId!.Value, "membership.revoked", member.Id);

@@ -12,6 +12,7 @@ Interface Vue 3, TypeScript, Vue Router e Vite conectada à API .NET 10 e Postgr
 | Unidades | Busca, cadastro, edição e recuperação explícita de conflito de versão |
 | Equipe e acessos | Cadastra funcionários com celular/senha pela própria central; vincula contas existentes, edita nome/perfil/unidades e revoga acesso com confirmação |
 | Veículos | Cadastro e edição de nome, placa, tipo, filial e situação; busca, filtros e recuperação de conflito de versão |
+| Turnos Operacionais | Consulta por filial, entregador/veículo e situação; solicitação de fechamento pelo administrador, conferência manual e encerramento, com versão e histórico de auditoria |
 | Clientes | Cadastro por empresa com telefone, vários endereços, autorizações independentes de pagamento/devolução posterior, situação, pesquisa paginada e edição com versão; extrato de recipientes por filial |
 | Pedidos | Fila por filial, cadastro com preços e endereço preservados, edição enquanto pendente, cancelamento com motivo e histórico completo de versões; sem distribuição ou entrega nesta etapa |
 | Plataforma | Lista empresas e identidades; cadastra acesso, empresa, primeira unidade e responsável, com endereço em campos separados e consulta de CEP |

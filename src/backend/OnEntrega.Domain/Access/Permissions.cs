@@ -20,7 +20,10 @@ public static class Permissions
     public const string InventoryManage = "inventory.manage";
     public const string OrdersRead = "orders.read";
     public const string OrdersManage = "orders.manage";
+    public const string ShiftsRead = "shifts.read";
+    public const string ShiftsManage = "shifts.manage";
+    public const string ShiftsOperate = "shifts.operate";
 
     public static readonly IReadOnlyList<string> All =
-        [UnitsRead, UnitsManage, MembersRead, MembersManage, VehiclesRead, VehiclesManage, CustomersRead, CustomersManage, CustomerCreditManage, CustomerContainerPolicyManage, CustomerContainersRead, CustomerContainersManage, CatalogRead, CatalogManage, InventoryRead, InventoryManage, OrdersRead, OrdersManage];
+        [UnitsRead, UnitsManage, MembersRead, MembersManage, VehiclesRead, VehiclesManage, CustomersRead, CustomersManage, CustomerCreditManage, CustomerContainerPolicyManage, CustomerContainersRead, CustomerContainersManage, CatalogRead, CatalogManage, InventoryRead, InventoryManage, OrdersRead, OrdersManage, ShiftsRead, ShiftsManage, ShiftsOperate];
 }

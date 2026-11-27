@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using OnEntrega.IntegrationTests;
+using System.Net.Http.Json;
+using OnEntrega.Contracts.V1;
 
 namespace OnEntrega.BrowserHost;
 
@@ -12,6 +14,16 @@ internal static class EntryPoint
         try
         {
             await fixture.InitializeAsync();
+            if (args.Contains("--mobile-shifts", StringComparer.Ordinal))
+            {
+                // Explicit opt-in, only in this disposable test host. Never seeds the development database.
+                foreach (var (client, company) in new[] { (fixture.OwnerA, fixture.CompanyA), (fixture.OwnerB, fixture.CompanyB) })
+                {
+                    var result = await client.PostAsJsonAsync($"/api/v1/tenants/{company.Id}/vehicles",
+                        new CreateVehicleRequest("Moto do piloto de teste", "APP1A23", "motorcycle", company.InitialUnitId));
+                    result.EnsureSuccessStatusCode();
+                }
+            }
             Console.WriteLine("Servidor de testes disponível em https://localhost:7243 (banco temporário).");
             if (args.Contains("--serve", StringComparer.Ordinal))
             {

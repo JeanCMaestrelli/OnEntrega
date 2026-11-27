@@ -76,6 +76,7 @@ button.workspace-switch:hover { background: #104934; }
 .panel .tabs button.selected::after { display: none; }
 .panel .tabs button > span { margin-left: 6px; padding: 2px 5px; border-radius: 4px; color: #5a8966; background: #eaf4ed; font-size: .6875rem; }
 .panel .table-scroll { scrollbar-width: thin; scrollbar-color: #c9dace transparent; }
+.panel .cell-subtitle { display: block; margin-top: 6px; max-width: 300px; white-space: normal; overflow-wrap: anywhere; color: #617568; font-size: .75rem; line-height: 1.65; }
 .panel th { padding: 15px 26px; color: #617568; background: #fafcfb; border-bottom-color: #edf2ee; font-size: .75rem; font-weight: 650; }
 .panel td { padding: 20px 26px; font-size: .875rem; color: #617568; border-bottom: 1px solid #edf2ee; }
 .panel tbody tr:hover { background: #fafdfa; }

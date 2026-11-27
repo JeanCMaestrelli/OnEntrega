@@ -8,6 +8,7 @@ Plataforma SaaS multitenant para distribuidores de gás e água coordenarem pedi
 - Banco central: PostgreSQL.
 - Central web: Vue.
 - Aplicativo dos entregadores: Flutter/Dart, com registro de entregas sem internet e sincronização posterior.
+- Mapas planejados para o piloto: MapLibre + OpenFreeMap, com Geoapify para rotas e geocodificação. A integração deverá permitir migração para Google Maps, conforme a [decisão de arquitetura](docs/arquitetura-backend-v1.md#81-mapas-rotas-e-migração-de-provedor).
 
 ## Documentação
 
@@ -23,7 +24,7 @@ Plataforma SaaS multitenant para distribuidores de gás e água coordenarem pedi
 
 Backend e primeira etapa da central Vue implementados: autenticação, seleção de empresa, visão geral, administração de empresas e acessos, unidades, equipe, veículos por filial, clientes com endereços, autorizações independentes para pagamento e devolução posterior e extrato de recipientes por filial (pendências manuais e devoluções integradas aos vazios da base), catálogo único com preços por modalidade e estoque na base de cada filial, com cheios/vazios e histórico de entradas, saídas e contagens. A central também possui cadastro e fila de pedidos por filial, com modalidades, preços/endereço preservados, edição de pendentes, cancelamento e histórico de versões. As telas usam a API real e respeitam os perfis e unidades autorizadas. Há migrations PostgreSQL com Row-Level Security, testes de integração com credencial limitada e testes de navegador.
 
-Flutter, turnos operacionais, distribuição/confirmação de pedidos, reservas, cargas/estoque nos veículos e transferências, extrato/recebimentos dos clientes, sincronização de entregas e assinaturas ainda não estão implementados. O estoque entregue nesta etapa corresponde à base de cada filial; nenhum saldo inicial é presumido. O desenho completo permanece nos documentos, com propostas e decisões pendentes identificadas.
+A [base Android em Flutter](src/mobile/README.md) possui login por celular, seleção de empresa/filial e confirmação de acesso usando a API real, com desenvolvimento inicial no emulador. Turnos operacionais, distribuição/confirmação de pedidos, reservas, cargas/estoque nos veículos e transferências, extrato/recebimentos dos clientes, persistência/sincronização de entregas e assinaturas ainda não estão implementados. O estoque entregue nesta etapa corresponde à base de cada filial; nenhum saldo inicial é presumido. O desenho completo permanece nos documentos, com propostas e decisões pendentes identificadas.
 
 ## Executar localmente (PowerShell)
 
@@ -44,3 +45,5 @@ Para editar o Vue com recarga automática, mantenha a API aberta e execute `.\sc
 O controle manual de recipientes com clientes está detalhado em [Extrato de Recipientes](docs/recipientes.md). A integração automática com pedidos, entregas e recolhimentos em veículos permanece para os próximos módulos.
 
 O recorte de cadastro e fila está em [Pedidos na Central](docs/pedidos.md). Distribuição, reservas, entregas e consolidação de débitos/recipientes dependem dos próximos módulos.
+
+Com a API e um emulador Android iniciados, executar `.\scripts\run-mobile.ps1` para abrir o aplicativo. Além do login e seleção de empresa/filial, ele abre turnos com veículo e solicita fechamento, conferido pela central em **Turnos Operacionais**. O [guia do aplicativo](src/mobile/README.md) descreve requisitos, HTTPS local, testes e limitações deste recorte.

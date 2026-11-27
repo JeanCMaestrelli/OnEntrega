@@ -21,6 +21,7 @@ export const router = createRouter({
       { path: 'unidades', component: () => import('./views/UnitsView.vue'), meta: { permission: 'units.read', pageTitle: 'Unidades' } },
       { path: 'equipe', component: () => import('./views/TeamView.vue'), meta: { permission: 'members.read', pageTitle: 'Equipe e Acessos' } },
       { path: 'veiculos', component: () => import('./views/VehiclesView.vue'), meta: { permission: 'vehicles.read', pageTitle: 'Veículos' } },
+      { path: 'turnos', component: () => import('./views/ShiftsView.vue'), meta: { permission: 'shifts.read', pageTitle: 'Turnos Operacionais' } },
       { path: 'clientes', component: () => import('./views/CustomersView.vue'), meta: { permission: 'customers.read', pageTitle: 'Clientes' } },
       { path: 'produtos', component: () => import('./views/CatalogView.vue'), meta: { permission: 'catalog.read', pageTitle: 'Produtos' } },
       { path: 'estoque', component: () => import('./views/InventoryView.vue'), meta: { permission: 'inventory.read', pageTitle: 'Estoque por Filial' } },

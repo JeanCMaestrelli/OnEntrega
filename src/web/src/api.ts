@@ -43,7 +43,10 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     const problem = await response.json().catch(() => ({}))
     const code = problem.code as string | undefined
     let message = problem.message ?? ''
-    if (code === 'version_conflict') message = 'Esta unidade foi alterada por outra pessoa. Atualize os dados antes de salvar novamente.'
+    if (code === 'shift_version_conflict') message = 'Este turno foi alterado. Atualize a lista e confira os dados antes de continuar.'
+    else if (code === 'shift_close_not_requested') message = 'Solicite o fechamento do turno antes de confirmar a conferência.'
+    else if (code === 'vehicle_active_shift') message = 'Encerre e confira o turno ativo antes de transferir ou desativar este veículo.'
+    else if (code === 'version_conflict') message = 'Esta unidade foi alterada por outra pessoa. Atualize os dados antes de salvar novamente.'
     else if (code === 'tenant_version_conflict') message = 'Esta empresa foi alterada por outra pessoa. Atualize os dados antes de salvar novamente.'
     else if (code === 'member_version_conflict') message = 'Este integrante foi alterado por outra pessoa. Atualize os dados antes de salvar novamente.'
     else if (code === 'vehicle_version_conflict') message = 'Este veículo foi alterado por outra pessoa. Atualize os dados antes de salvar novamente.'

@@ -18,6 +18,8 @@ Resultado esperado: aproveitar a carga e os trajetos dos veículos e reduzir ret
 - Piloto com operação isolada por filial: cada unidade atende seus pedidos com seus entregadores, veículos e estoque. Compartilhamento de entregadores e movimentações entre filiais ficam para uma evolução, conforme a necessidade observada.
 - Central web para o atendente e aplicativo móvel para os entregadores.
 - Tecnologias confirmadas: API REST em ASP.NET Core/C# no backend, PostgreSQL como banco central, Vue na central web e Flutter/Dart no aplicativo dos entregadores.
+- Mapas do piloto: MapLibre + OpenFreeMap na central e no Flutter, com Geoapify para rotas e geocodificação. Preparar a substituição por Google Maps sem acoplar pedidos, estoque ou jornadas ao fornecedor. Decisão de 26/11/2026, ainda não implementada; detalhes na [arquitetura](arquitetura-backend-v1.md#81-mapas-rotas-e-migração-de-provedor).
+- Considerar plano pago de mapas/rotas somente após a solução funcionar bem no piloto, com estabilidade adequada e custo total inferior ao Google no mesmo volume de uso. Crescimento não exige migração automática; comparar qualidade, disponibilidade, suporte e custo antes de contratar.
 - Funcionamento sem internet obrigatório no aplicativo: registrar entregas e recebimentos de pedidos já recebidos e sincronizar quando a conexão retornar.
 - Jornada significa turno operacional: registrar horários de abertura, fechamento e eventos para rastreabilidade, sem controle de ponto ou apuração de horas trabalhadas.
 - No piloto, cada entregador terá somente uma jornada ativa por vez em todo o sistema, vinculada a uma empresa e filial. Vínculos ativos em outras empresas são mantidos; para operar em outra empresa ou filial, é necessário encerrar e conferir a jornada anterior.
@@ -383,7 +385,7 @@ Estas perguntas detalham a execução; não reabrem o objetivo do produto.
 - Estoque: entrada de mercadoria, carga inicial e tratamento de perdas/danos. Condição cheio/vazio e as três modalidades de venda já estão definidas acima.
 - Pedidos: área atendida, taxa de entrega, descontos, edição após aceite e política de devolução.
 - Recebimentos: vencimento, troco, formas aceitas e quem pode autorizar cada exceção.
-- Sugestão: provedor de mapas, cálculo de trajetos, atualização de localização e prioridade entre tarefas.
+- Sugestão: frequência de atualização de localização, critérios para recalcular trajetos e prioridade entre tarefas. Provedores do piloto e preparação para Google definidos na arquitetura; quotas e configuração serão validadas na implementação.
 - Veículos: capacidade real e regras de composição de carga validadas para o piloto.
 - Assinaturas: planos comerciais, tolerância, avisos e acesso durante suspensão.
 - Operação: prazo de aceite, critérios de comunicação desatualizada e procedimentos de reconciliação e encerramento com tarefas pendentes.
@@ -429,7 +431,7 @@ Android e iPhone são os alvos planejados do aplicativo; versões mínimas e apa
 - Identificadores únicos de operações, controle de versões e transações para evitar duplicidades e tratar conflitos de sincronização.
 - Validar em Android e iPhone reais, antes do aplicativo completo, o registro offline, a recuperação após reinício, a sincronização e a localização durante o turno com tela bloqueada ou outro aplicativo aberto.
 
-Hospedagem, mapas, notificações, bibliotecas e versões ainda não foram escolhidos. O contrato da API deverá servir à central e ao aplicativo e permitir o futuro módulo de atendimento sem duplicar regras de negócio.
+Mapas e rotas do piloto estão definidos, com preparação para migração a Google Maps; a integração e as versões dos SDKs ainda serão implementadas e validadas. Hospedagem, notificações e demais bibliotecas e versões continuam a detalhar. O contrato da API deverá servir à central e ao aplicativo e permitir o futuro módulo de atendimento sem duplicar regras de negócio.
 
 ## 18. Desdobramento técnico
 

@@ -18,7 +18,7 @@
 - Central Vue 3 com TypeScript e Vite: login, empresas disponíveis, visão geral, unidades, equipe e administração da plataforma.
 - Testes no Chromium contra a API e PostgreSQL reais, com dados temporários e telas responsivas.
 
-Os demais documentos descrevem o produto completo e a arquitetura desejada; não indicam que os módulos de entrega já existam. Ainda não há aplicativo Flutter, estoque, pedidos, sincronização móvel, cobrança de assinaturas ou agente de WhatsApp. O funcionamento da central está em [Central web](central-web.md).
+Os demais documentos descrevem o produto completo e a arquitetura desejada; não indicam que todos os módulos de entrega já existam. O estoque na base, o catálogo, os recipientes e a fila de pedidos estão descritos nos guias específicos da central. A [interface Flutter](../src/mobile/README.md) já possui login por celular, seleção de empresa/filial e abertura/solicitação de fechamento de turno pela API real. A central consulta e confere os turnos. Distribuição/entrega, carga em veículos e sua conferência calculada, persistência/sincronização móvel, cobrança de assinaturas e agente de WhatsApp permanecem para os próximos módulos. O funcionamento da central está em [Central web](central-web.md).
 
 ## Requisitos e versões
 

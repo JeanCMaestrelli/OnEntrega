@@ -8,6 +8,7 @@ using OnEntrega.Domain.Customers;
 using OnEntrega.Domain.Catalog;
 using OnEntrega.Domain.Inventory;
 using OnEntrega.Domain.Orders;
+using OnEntrega.Domain.Operations;
 using OnEntrega.Infrastructure.Authentication;
 
 namespace OnEntrega.Infrastructure.Persistence;
@@ -35,6 +36,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
+    public DbSet<OperationalShift> OperationalShifts => Set<OperationalShift>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -93,6 +95,32 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             e.HasIndex(x => new { x.TenantId, x.UnitId });
             e.HasOne<Unit>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnitId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
+        });
+        b.Entity<OperationalShift>(e =>
+        {
+            e.ToTable("operational_shifts", t =>
+            {
+                t.HasCheckConstraint("ck_shift_state", "status IN ('open','closing','closed') AND version > 0 AND (status <> 'open') = (close_requested_at IS NOT NULL) AND (status = 'closed') = (closed_at IS NOT NULL) AND (status = 'closed') = (closed_by_membership_id IS NOT NULL)");
+                t.HasCheckConstraint("ck_shift_times", "(close_requested_at IS NULL OR close_requested_at >= opened_at) AND (closed_at IS NULL OR closed_at >= close_requested_at)");
+            });
+            e.HasKey(x => new { x.TenantId, x.Id });
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.DriverName).HasMaxLength(160);
+            e.Property(x => x.VehicleName).HasMaxLength(160);
+            e.Property(x => x.VehiclePlate).HasMaxLength(7);
+            e.Property(x => x.ClosingNote).HasMaxLength(500);
+            e.Property(x => x.Version).IsConcurrencyToken();
+            // PostgreSQL unique indexes see conflicting rows even when RLS hides another company.
+            e.HasIndex(x => x.DriverUserId).IsUnique().HasFilter("status <> 'closed'").HasDatabaseName("ux_shift_active_driver");
+            e.HasIndex(x => new { x.TenantId, x.VehicleId }).IsUnique().HasFilter("status <> 'closed'").HasDatabaseName("ux_shift_active_vehicle");
+            e.HasIndex(x => new { x.TenantId, x.VehicleId, x.OpenedAt });
+            e.HasIndex(x => new { x.TenantId, x.UnitId, x.OpenedAt, x.Id });
+            e.HasIndex(x => new { x.TenantId, x.MembershipId, x.DriverUserId });
+            e.HasOne<Unit>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnitId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Vehicle>().WithMany().HasForeignKey(x => new { x.TenantId, x.VehicleId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TenantMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.MembershipId, UserId = x.DriverUserId }).HasPrincipalKey(x => new { x.TenantId, x.Id, x.UserId }).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TenantMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.ClosedByMembershipId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.TenantId == CurrentTenantId);
         });
         b.Entity<Customer>(e =>
@@ -258,6 +286,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TenantC
             e.Property(x => x.Version).IsConcurrencyToken();
             e.HasAlternateKey(x => new { x.TenantId, x.Id });
             e.HasIndex(x => new { x.TenantId, x.UserId }).IsUnique();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id, x.UserId });
             e.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.TenantId == CurrentTenantId);

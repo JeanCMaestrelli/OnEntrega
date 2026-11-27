@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LayoutDashboard, Building2, Users, Truck, Package, ClipboardList, LogOut, ChevronDown, ChevronRight, ShieldCheck, Menu, X, Layers, KeyRound, ContactRound, ShoppingBasket } from '@lucide/vue'
+import { LayoutDashboard, Building2, Users, Truck, Package, ClipboardList, Clock, LogOut, ChevronDown, ChevronRight, ShieldCheck, Menu, X, Layers, KeyRound, ContactRound, ShoppingBasket } from '@lucide/vue'
 import { can, currentTenant, session, signOut } from '../session'
 import { formatPhone } from '../phone'
 import { errorMessage } from '../api'
@@ -49,6 +49,7 @@ async function logout() {
           <RouterLink v-if="can('catalog.read')" :to="base + '/produtos'" class="nav-link" active-class="active"><ShoppingBasket :size="20" /> Produtos</RouterLink>
           <RouterLink v-if="can('orders.read')" :to="base + '/pedidos'" class="nav-link" active-class="active"><ClipboardList :size="20" /> Pedidos</RouterLink>
           <RouterLink v-if="can('vehicles.read')" :to="base + '/veiculos'" class="nav-link" active-class="active"><Truck :size="20" /> Veículos</RouterLink>
+          <RouterLink v-if="can('shifts.read')" :to="base + '/turnos'" class="nav-link" active-class="active"><Clock :size="20" /> Turnos Operacionais</RouterLink>
           <RouterLink v-if="can('inventory.read')" :to="base + '/estoque'" class="nav-link" active-class="active"><Package :size="20" /> Estoque</RouterLink>
         </template>
       </nav>
