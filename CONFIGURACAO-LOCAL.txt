@@ -1,0 +1,30 @@
+Configuração Local
+==================
+
+Credenciais e conexões do ambiente não são distribuídas com o código.
+Configure os valores de execução fora do Git. Não versione bancos, backups,
+documentos pessoais, relatórios preenchidos ou arquivos .env reais.
+
+Aplicações ASP.NET Core / Worker
+-------------------------------
+Use variáveis de ambiente ou .NET User Secrets. Nas variáveis de ambiente,
+separe as seções de appsettings com dois sublinhados. Exemplos de nomes:
+ConnectionStrings__DbConnection, ConnectionStrings__DefaultConnection,
+ConfigToken__Secret. Configure somente as chaves utilizadas por este projeto,
+conforme o esquema de appsettings e o código. Gere novas chaves para cada
+ambiente. Não reutilize valores de exemplos ou de versões antigas.
+
+Os projetos que utilizam DB_CONNECTION no código exigem essa variável com a
+conexão completa do banco. Integrações com TOTVS RM podem exigir
+TOTVS_RM_USER e TOTVS_RM_PASSWORD; a criação de usuários na plataforma de
+aprendizado utiliza LEARNING_INITIAL_PASSWORD quando indicada no código.
+
+Frontend e Docker
+-----------------
+Copie os arquivos .env.example necessários para .env e configure os serviços
+locais antes de executar. Variáveis usadas no frontend são públicas no bundle:
+credenciais administrativas devem ser usadas apenas no backend em produção.
+No projeto maester, forneça POSTGRES_PASSWORD ao Docker Compose.
+
+O código usa endereços locais como exemplos. Ajuste endpoints por configuração
+para o seu ambiente. Consulte também o README e a documentação de cada módulo.
