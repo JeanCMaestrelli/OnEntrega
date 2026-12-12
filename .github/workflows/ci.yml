@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, 'codex/**']
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -69,6 +69,7 @@ jobs:
           ONENTREGA_TEST_CERTIFICATE: ${{ github.workspace }}/work/https/ci.pfx
           ONENTREGA_TEST_CERTIFICATE_PASSWORD: ci-disposable-certificate
           ONENTREGA_WEB_PATH: ${{ github.workspace }}/src/web
+          ONENTREGA_TEST_ITINERARY_ROUTES: '1'
         run: dotnet run --project tests/OnEntrega.BrowserHost --configuration Release
       - name: Construir imagem de produção sem publicar
         run: |

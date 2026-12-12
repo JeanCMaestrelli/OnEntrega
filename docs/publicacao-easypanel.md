@@ -4,7 +4,7 @@
 
 O código fica no GitHub e a imagem no GitHub Container Registry (GHCR). A VPS somente baixa e executa a imagem; o build ocorre no GitHub Actions. O banco do piloto começa vazio, sem importar os dados locais.
 
-- `ci.yml`: valida pushes em `master` e `codex/**`, pull requests para `master` e execuções manuais. Usa PostgreSQL 18 descartável, testa a API, compila e testa a Central, executa os fluxos de navegador e constrói a imagem Linux sem publicá-la.
+- `ci.yml`: valida pushes em `master`, pull requests para `master` e execuções manuais. Usa PostgreSQL 18 descartável, testa a API, compila e testa a Central, executa os fluxos de navegador e constrói a imagem Linux sem publicá-la. As branches de trabalho são validadas pelo pull request, evitando execuções duplicadas no mesmo envio.
 - `publish.yml`: uma tag `v0.1.0` ou `v0.1.0-rc.1` executa a mesma validação antes de publicar a imagem. Cada publicação possui tags de versão e commit; o resumo contém o digest exato. Não publica `latest` nem atualiza a VPS automaticamente.
 - Alterações no aplicativo Flutter exigem validação e distribuição próprias. Estes workflows cobrem a API e a Central; não representam aprovação ou publicação de um APK.
 
