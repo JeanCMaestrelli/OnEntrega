@@ -1,5 +1,13 @@
 # OnEntrega — Aplicativo dos Entregadores
 
+## Ambiente da VPS — 12/12/2026
+
+`config/production.json` aponta para `https://onentrega.com.br`, sem certificado local e com GPS simulado desativado. A API HTTP e a conexão SignalR usam a mesma origem. Esse arquivo contém apenas configuração pública, sem senhas ou chaves privadas.
+
+Para executar no aparelho/emulador contra a VPS, a partir da raiz: `./scripts/run-mobile.ps1 -Environment Production -DeviceId emulator-5554`. Esse modo usa dados reais e não cria encaminhamento para localhost. O modo padrão continua sendo `Local`.
+
+Para compilar com esse destino e assinar: `./scripts/build-mobile-production.ps1 -SigningPropertiesPath <caminho-privado>/key.properties`. A configuração é incorporada ao APK; mudar o servidor exige recompilar e reinstalar o app. A compilação de distribuição exige o arquivo privado de assinatura. Consulte [Distribuição do App Android](../../docs/distribuicao-android.md). Não distribuir a variante debug nem o release sem assinatura. Atualizações futuras devem preservar a chave de assinatura.
+
 Base Android em Flutter 3.50.1/Dart 3.14, iniciada em 26/11/2026. Primeiro desenvolver interface e comunicação com a API no emulador; testes em celular real ficam para uma etapa posterior, antes do piloto.
 
 ## Produtos Comuns — 09/12/2026

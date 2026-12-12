@@ -1,7 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The private properties and keystore stay outside the repository.
+val releaseKeyPath = System.getenv("ONENTREGA_ANDROID_KEY_PROPERTIES")
+val releaseKey = Properties()
+if (!releaseKeyPath.isNullOrBlank()) {
+    file(releaseKeyPath).inputStream().use { releaseKey.load(it) }
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword").forEach {
+        require(!releaseKey.getProperty(it).isNullOrBlank()) { "Missing Android signing property: $it" }
+    }
 }
 
 android {
@@ -29,10 +41,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (!releaseKeyPath.isNullOrBlank()) {
+            create("distribution") {
+                storeFile = file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Configure the distribution key before publishing. Debug keys are for local builds.
-            signingConfig = null
+            signingConfig = signingConfigs.findByName("distribution")
         }
     }
 }
