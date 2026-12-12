@@ -36,3 +36,6 @@ src/backend/OnEntrega.Api/wwwroot/
 *.ldf
 *.pfx
 *.p12
+**/key.properties
+*.apk
+*.aab

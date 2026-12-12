@@ -1,0 +1,12 @@
+{
+  "version": "0.1.0",
+  "versionCode": 1,
+  "package": "com.onentrega.onentrega_driver",
+  "api": "https://onentrega.com.br",
+  "minSdk": 24,
+  "file": "onentrega-0.1.0-1.apk",
+  "bytes": 85899711,
+  "sha256": "fd22dd54087730c82c8512966e0c8e77429f77bc07da0394072d37230cdd8085",
+  "signingCertificateSha256": "5bb2baceda21ff7c1922112d22139814859526c615c67759b935750a8ba8e192",
+  "sourceCommit": "5b12ac52525b8221fc8db14f7cf0ff4ef7f84772"
+}

@@ -1,0 +1,7 @@
+FROM nginxinc/nginx-unprivileged:stable-alpine
+COPY default.conf /etc/nginx/conf.d/default.conf
+COPY public/ /usr/share/nginx/html/
+ADD --checksum=sha256:@@SHA256@@ https://github.com/JeanCMaestrelli/OnEntrega/releases/download/@@TAG@@/@@APK@@ /usr/share/nginx/html/@@APK@@
+RUN chmod 0644 /usr/share/nginx/html/@@APK@@
+USER 101
+EXPOSE 8080
