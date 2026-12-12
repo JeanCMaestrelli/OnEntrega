@@ -79,6 +79,8 @@ test('pedidos redirecionam a atribuição ao mapa, reservam carga e permitem ret
   await expect(page.getByRole('combobox', { name: 'Filtrar pedidos por situação' })).toHaveValue('assigned')
   await expect(page.getByRole('row').filter({ hasText: '#000001' })).toContainText('Atribuído')
   await page.goto(`/empresa/${company}/mapa?unitId=${unit.id}&assignOrderId=${order.id}`)
+  // The SignalR reconciliation must preserve the assignment warning.
+  await expect(page.locator('.map-update')).toContainText('Em tempo real')
   await expect(page.getByRole('alert')).toContainText('Este pedido não está mais disponível para atribuição')
   await expect(page.getByRole('region', { name: 'Atribuir Pedido', exact: true })).toHaveCount(0)
   await returnToOrders()

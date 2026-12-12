@@ -47,6 +47,8 @@ test('map dispatch creates an order, recommends complete cargo before proximity 
     for (const [shiftId, quantity, stockVersion] of [[near.id, 1, 1], [far.id, 3, 2]])
       await post(`/shifts/${shiftId}/cargo`, { operationId: randomUUID(), productId: product.id, kind: 'load', fullQuantity: quantity, emptyQuantity: 0, reason: 'CARGA', expectedCargoVersion: 0, expectedStockVersion: stockVersion })
     await page.getByRole('link', { name: 'Mapa da Operação', exact: true }).click()
+    // Initial loading and the live connection both reconcile the snapshot.
+    await expect(page.locator('.map-update')).toContainText('Em tempo real')
     await page.getByRole('button', { name: 'Novo Pedido', exact: true }).click()
     let dialog = page.getByRole('dialog')
     await dialog.getByRole('combobox', { name: 'Cliente do pedido', exact: true }).selectOption(customer.id)

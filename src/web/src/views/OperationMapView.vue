@@ -21,6 +21,7 @@ import { vehicleIcon, vehicleTypeLabel } from '../vehicle'
 import { OperationMapLive, type MapLiveState } from '../operation-map-live'
 const route = useRoute(), tenantId = String(route.params.tenantId)
 const data = ref<OperationMap>(), unitId = ref(''), error = ref(''), loading = ref(false), now = ref(Date.now())
+const assignmentError = ref('')
 if (typeof route.query.unitId === 'string') unitId.value = route.query.unitId
 let requestedAssignment = typeof route.query.assignOrderId === 'string' ? route.query.assignOrderId : ''
 const units = ref<OperationMap['units']>([])
@@ -89,7 +90,7 @@ async function load(changeUnit = false): Promise<boolean> {
       requestedAssignment = ''
       if (can('orders.manage')) {
         if (order && order.unassignedQuantity > 0) await startAssignment(order)
-        else error.value = 'Este pedido não está mais disponível para atribuição. Confira a situação atual na tela Pedidos.'
+        else assignmentError.value = 'Este pedido não está mais disponível para atribuição. Confira a situação atual na tela Pedidos.'
       }
     }
     return true
@@ -104,7 +105,7 @@ async function load(changeUnit = false): Promise<boolean> {
   }
   finally { clearTimeout(timeout); if (!disposed && request === generation) loading.value = false }
 }
-function changeUnit() { requestedAssignment = ''; void live.stop(); data.value = undefined; selected.value = ''; success.value = ''; lastPositionAt.value = undefined; void load(true) }
+function changeUnit() { requestedAssignment = ''; assignmentError.value = ''; void live.stop(); data.value = undefined; selected.value = ''; success.value = ''; lastPositionAt.value = undefined; void load(true) }
 function openCargo(driver: MapDriver) {
   if (modalOpen.value || !can('inventory.manage') || !data.value?.canReadDrivers || !data.value.unitId) return
   selected.value = driver.shiftId; error.value = ''; success.value = ''
@@ -113,7 +114,7 @@ function openCargo(driver: MapDriver) {
 }
 async function createOrder() {
   if (!unitId.value || modalOpen.value || !can('orders.manage')) return
-  opening.value = true; error.value = ''; success.value = ''
+  opening.value = true; error.value = ''; assignmentError.value = ''; success.value = ''
   const selectedUnit = unitId.value
   try {
     const available = await api<Unit[]>(`/tenants/${tenantId}/units`, { signal: lifetime.signal })
@@ -152,7 +153,7 @@ function select(id: string) {
   if (data.value?.drivers.some(d => d.shiftId === id)) tab.value = 'drivers'; else tab.value = 'orders'
 }
 async function startAssignment(order: MapOrder) {
-  success.value = ''; assigning.value = order; selected.value = order.id; map.value?.fit()
+  success.value = ''; assignmentError.value = ''; assigning.value = order; selected.value = order.id; map.value?.fit()
   await nextTick()
   sidebar.value?.scrollIntoView({ block: 'nearest' })
 }
@@ -168,7 +169,7 @@ onBeforeUnmount(() => { disposed = true; generation++; lifetime.abort(); control
 
 <template>
   <PageHeading :icon="Map" title="Mapa da Operação" eyebrow="OPERAÇÃO" description="Acompanhe entregadores, crie pedidos e distribua as entregas da filial."><button v-if="can('orders.manage')" class="button primary" :disabled="!unitId || modalOpen || loading" @click="createOrder"><Plus :size="17" />{{ opening ? 'Abrindo…' : 'Novo Pedido' }}</button></PageHeading>
-  <Notice :message="error" />
+  <Notice :message="error || assignmentError" />
   <Notice :message="success" kind="success" />
   <section class="panel operation-map-panel">
     <div class="operation-map-toolbar"><label>Filial<select v-model="unitId" aria-label="Filial do mapa" :disabled="!units.length || modalOpen" @change="changeUnit"><option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.name }}</option></select></label>
