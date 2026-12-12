@@ -32,6 +32,7 @@ try {
 $taskConfigPath = Join-Path $taskRoot 'work\mobile-local.json'
 $taskConfig = @{
     API_BASE_URL = "https://localhost:$ApiPort"
+    LOCATION_SIMULATED = $DeviceId.StartsWith('emulator-')
     DEV_CA_BASE64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($taskPem))
 } | ConvertTo-Json
 [IO.File]::WriteAllText($taskConfigPath, $taskConfig, [Text.UTF8Encoding]::new($false))

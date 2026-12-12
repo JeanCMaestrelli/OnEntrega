@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref } from 'vue'
-import { Clock, RefreshCw, Check, Search } from '@lucide/vue'
+import { useRoute } from 'vue-router'
+import { Clock, RefreshCw, Check, Search, Package } from '@lucide/vue'
+import ShiftCargoDialog from '../components/ShiftCargoDialog.vue'
 import PageHeading from '../components/PageHeading.vue'
 import AppDialog from '../components/AppDialog.vue'
 import Notice from '../components/Notice.vue'
@@ -14,9 +16,14 @@ interface Shift {
   closedAt: string | null; closingNote: string | null; version: number
 }
 const base = `/tenants/${session.context!.tenantId}`
+const route = useRoute()
 const units = ref<Unit[]>([]), unitId = ref(''), rows = ref<Shift[]>([])
 const loading = ref(true), saving = ref(false), error = ref(''), success = ref(''), query = ref(''), status = ref('active')
+if (typeof route.query.unitId === 'string') unitId.value = route.query.unitId
+if (typeof route.query.status === 'string' && ['active', 'open', 'closing', 'closed', 'all'].includes(route.query.status)) status.value = route.query.status
+if (typeof route.query.search === 'string') query.value = route.query.search
 const selected = ref<Shift | null>(null), confirmed = ref(false), note = ref(''), formError = ref('')
+const cargoShift = ref<Shift | null>(null)
 const controller = new AbortController()
 let generation = 0
 onScopeDispose(() => controller.abort())
@@ -29,7 +36,7 @@ async function load() {
   loading.value = true; error.value = ''; rows.value = []
   try {
     if (!units.value.length) units.value = await api<Unit[]>(base + '/units', { signal: controller.signal })
-    if (!unitId.value) unitId.value = units.value[0]?.id ?? ''
+    if (!units.value.some(unit => unit.id === unitId.value)) unitId.value = units.value[0]?.id ?? ''
     const result = unitId.value ? await api<Shift[]>(base + '/shifts?unitId=' + unitId.value, { signal: controller.signal }) : []
     if (current === generation && !controller.signal.aborted) rows.value = result
   } catch (e) { if (current === generation && !controller.signal.aborted) error.value = errorMessage(e) }
@@ -69,16 +76,17 @@ onMounted(load)
       <tbody><tr v-for="shift in filtered" :key="shift.id"><td><strong>{{ shift.driverName }}</strong><small class="cell-subtitle">{{ shift.vehicleName }} · {{ shift.vehiclePlate }}</small></td>
         <td><span class="badge" :class="{ active: shift.status === 'open' }">{{ labels[shift.status] }}</span></td><td>{{ date(shift.openedAt) }}</td><td>{{ date(shift.closeRequestedAt) }}</td>
         <td>{{ date(shift.closedAt) }}<small v-if="shift.closingNote" class="cell-subtitle">{{ shift.closingNote }}</small></td>
-        <td><button v-if="shift.status !== 'closed' && can('shifts.manage')" class="button secondary" @click="open(shift)"><Check :size="16" /> {{ shift.status === 'open' ? 'Solicitar Fechamento' : 'Conferir e Encerrar' }}</button></td></tr></tbody></table></div>
+        <td><div class="button-group"><button class="button secondary" :aria-label="`Carga de ${shift.driverName}`" @click="cargoShift = shift"><Package :size="16" /> Carga</button><button v-if="shift.status !== 'closed' && can('shifts.manage')" class="button secondary" @click="open(shift)"><Check :size="16" /> {{ shift.status === 'open' ? 'Solicitar Fechamento' : 'Conferir e Encerrar' }}</button></div></td></tr></tbody></table></div>
     <div class="table-footer"><span>Até 100 turnos por filial. Os turnos ativos aparecem primeiro.</span></div>
   </section>
   <AppDialog v-if="selected" :icon="Check" :title="selected.status === 'open' ? 'Solicitar Fechamento do Turno' : 'Conferir e Encerrar Turno'" :description="selected.status === 'open' ? 'A solicitação mantém o turno bloqueado até a conferência final.' : 'O encerramento libera o entregador e o veículo para uma nova operação.'" :busy="saving" @close="selected = null">
     <form class="company-form" @submit.prevent="closeShift"><div class="form dialog-body company-form-fields">
       <Notice :message="formError" />
       <section class="dialog-section"><h3>{{ selected.driverName }}</h3><p>{{ selected.unitName }} · {{ selected.vehicleName }} · {{ selected.vehiclePlate }}</p><p>Abertura: {{ date(selected.openedAt) }}</p></section>
-      <p class="form-hint">Nesta etapa, o sistema registra os turnos. Carga de veículos e entregas ainda não estão integradas à conferência.</p>
+      <p class="form-hint">Para encerrar, resolva os pedidos atribuídos e devolva à filial todos os produtos e recipientes em posse do entregador. Consulte e movimente pela opção Carga do turno.</p>
       <label class="checkbox-label"><input v-model="confirmed" type="checkbox" required :disabled="saving" /> {{ selected.status === 'open' ? 'Confirmei com a operação que devo solicitar o fechamento deste turno.' : 'Confirmei com a operação que este turno pode ser encerrado.' }}</label>
       <label v-if="selected.status !== 'open'">Observação da Conferência<textarea v-model="note" v-uppercase maxlength="500" rows="3" :disabled="saving" /></label>
     </div><footer class="dialog-actions company-form-actions"><button type="button" class="button secondary" :disabled="saving" @click="selected = null">Cancelar</button><button class="button primary" :disabled="saving || !confirmed">{{ saving ? 'Salvando…' : selected.status === 'open' ? 'Solicitar Fechamento' : 'Encerrar Turno' }}</button></footer></form>
   </AppDialog>
+  <ShiftCargoDialog v-if="cargoShift" :shift="cargoShift" @close="cargoShift = null" @changed="load" />
 </template>

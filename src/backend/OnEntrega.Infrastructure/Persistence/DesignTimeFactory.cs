@@ -9,7 +9,7 @@ public sealed class DesignTimeFactory : IDesignTimeDbContextFactory<AppDbContext
     public AppDbContext CreateDbContext(string[] args)
     {
         var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Database")
-            ?? (System.Environment.GetEnvironmentVariable("DB_CONNECTION") ?? throw new System.InvalidOperationException("Configure DB_CONNECTION."));
+            ?? "Host=localhost;Port=54329;Database=onentrega;Username=onentrega_migrator";
         return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(connection).Options,
             new TenantContext());
     }

@@ -14,6 +14,7 @@ public static class ShiftEndpoints
 {
     public static void MapShiftEndpoints(this RouteGroupBuilder tenant)
     {
+        tenant.MapCargoEndpoints();
         tenant.MapGet("/shifts", List).AddEndpointFilter(new PermissionFilter(Permissions.ShiftsRead));
         tenant.MapGet("/shifts/mine", Mine).AddEndpointFilter(new PermissionFilter(Permissions.ShiftsOperate));
         tenant.MapGet("/shifts/vehicles", Vehicles).AddEndpointFilter(new PermissionFilter(Permissions.ShiftsOperate));
@@ -42,8 +43,10 @@ public static class ShiftEndpoints
 
     private static IQueryable<ShiftResponse> Responses(IQueryable<OperationalShift> query, AppDbContext db) =>
         from s in query join unit in db.Units on s.UnitId equals unit.Id
+        join vehicle in db.Vehicles on new { s.TenantId, s.VehicleId } equals new { vehicle.TenantId, VehicleId = vehicle.Id }
         select new ShiftResponse(s.Id, s.UnitId, unit.Name, s.VehicleId, s.VehicleName, s.VehiclePlate,
-            s.DriverName, s.Status, s.OpenedAt, s.CloseRequestedAt, s.ClosedAt, s.ClosingNote, s.Version);
+            s.DriverName, s.Status, s.OpenedAt, s.CloseRequestedAt, s.ClosedAt, s.ClosingNote, s.Version, vehicle.Type,
+            unit.Latitude.HasValue ? new MapPoint(unit.Latitude.Value, unit.Longitude!.Value) : null);
 
     private static async Task<IResult> List(Guid unitId, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
@@ -67,7 +70,7 @@ public static class ShiftEndpoints
             .Where(v => v.UnitId == unitId && v.IsActive && db.Units.Any(u => u.Id == unitId && u.IsActive)
                 && !db.OperationalShifts.Any(s => s.VehicleId == v.Id && s.Status != "closed"))
             .OrderBy(v => v.Name).ThenBy(v => v.Plate)
-            .Select(v => new ShiftVehicleResponse(v.Id, v.Name, v.Plate)).ToArrayAsync(ct));
+            .Select(v => new ShiftVehicleResponse(v.Id, v.Name, v.Plate, v.Type)).ToArrayAsync(ct));
     }
 
     private static async Task<IResult> Open(OpenShiftRequest request, AppDbContext db, TenantContext ctx, CancellationToken ct)
@@ -114,7 +117,9 @@ public static class ShiftEndpoints
     {
         var manage = ctx.HasPermission(Permissions.ShiftsManage);
         if (!manage && !ctx.HasPermission(Permissions.ShiftsOperate)) return Results.Forbid();
-        var shift = await Accessible(db, ctx).SingleOrDefaultAsync(s => s.Id == shiftId && (manage || s.DriverUserId == ctx.UserId), ct);
+        var shift = await db.OperationalShifts.FromSqlInterpolated($"SELECT * FROM operational_shifts WHERE id = {shiftId} FOR UPDATE")
+            .SingleOrDefaultAsync(s => manage || s.DriverUserId == ctx.UserId, ct);
+        if (shift is not null && !ctx.CanAccessUnit(shift.UnitId)) return Results.NotFound();
         if (shift is null) return Results.NotFound();
         if (shift.Status != "open") return await Response(shift.Id, db, ct); // Safe retry after a lost response.
         if (request.ExpectedVersion != shift.Version) return Conflict("shift_version_conflict");
@@ -126,12 +131,16 @@ public static class ShiftEndpoints
     private static async Task<IResult> ConfirmClose(Guid shiftId, ConfirmShiftCloseRequest request, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         if (!request.ReconciliationConfirmed || request.Note?.Length > 500) return Results.BadRequest();
-        var shift = await Accessible(db, ctx).SingleOrDefaultAsync(s => s.Id == shiftId, ct);
+        var shift = await db.OperationalShifts.FromSqlInterpolated($"SELECT * FROM operational_shifts WHERE id = {shiftId} FOR UPDATE").SingleOrDefaultAsync(ct);
+        if (shift is not null && !ctx.CanAccessUnit(shift.UnitId)) return Results.NotFound();
         if (shift is null) return Results.NotFound();
         if (shift.Status == "closed") return await Response(shift.Id, db, ct);
         if (shift.Status != "closing") return Conflict("shift_close_not_requested");
         if (request.ExpectedVersion != shift.Version) return Conflict("shift_version_conflict");
-        // No vehicle cargo or assignments exist in this slice. Those modules must add their reconciliation gates here.
+        if (await db.OrderDispatches.AnyAsync(d => d.ShiftId == shiftId && (d.Status == "assigned" || d.Status == "in_delivery"), ct)) return Conflict("shift_orders_pending");
+        if (await db.ShiftCargoBalances.AnyAsync(b => b.ShiftId == shiftId && (b.FullQuantity > 0 || b.EmptyQuantity > 0), ct))
+            return Conflict("shift_cargo_pending");
+        // The delivery module must add its offline-pending reconciliation gate before offline completion is enabled.
         shift.Status = "closed"; shift.ClosedAt = DateTimeOffset.UtcNow;
         shift.ClosedByMembershipId = ctx.MembershipId; shift.ClosingNote = request.Note?.Trim(); shift.Version++;
         Audit(db, ctx, shift, "shift.closed");

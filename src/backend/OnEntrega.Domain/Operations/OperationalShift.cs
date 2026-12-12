@@ -20,4 +20,11 @@ public sealed class OperationalShift : ITenantOwned
     public Guid? ClosedByMembershipId { get; set; }
     public string? ClosingNote { get; set; }
     public long Version { get; set; } = 1;
+    // Latest sample only: tracking must not grow the operational database indefinitely.
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public double? LocationAccuracy { get; set; }
+    public DateTimeOffset? LocationCapturedAt { get; set; }
+    public DateTimeOffset? LocationReceivedAt { get; set; }
+    public bool LocationIsMocked { get; set; }
 }

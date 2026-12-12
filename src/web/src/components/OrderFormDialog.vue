@@ -16,6 +16,7 @@ type Line = { key: string; productId: string; mode: SaleMode; quantity: number |
 const root = `/tenants/${session.context!.tenantId}`
 const products = ref<Product[]>([]), customer = ref<Customer | null>(null), customerQuery = ref(''), matches = ref<CustomerSummary[]>([])
 const customerChoice = ref('')
+const customerTotal = ref(0)
 const addressId = ref(''), lines = ref<Line[]>([]), source = ref(''), timing = ref<'on_delivery' | 'later'>('on_delivery'), method = ref('unspecified'), notes = ref('')
 const loading = ref(true), searching = ref(false), selecting = ref(false), saving = ref(false), error = ref(''), searchError = ref(''), blocked = ref(false), referencesChanged = ref(false)
 const original = ref<Order | null>(null), operationId = ref(crypto.randomUUID())
@@ -37,11 +38,12 @@ async function loadProducts() {
   products.value = all
 }
 async function findCustomers() {
+  clearTimeout(timer)
   lookup?.abort(); const controller = new AbortController(); lookup = controller; const request = ++generation
   searching.value = true; searchError.value = ''
   try {
     const result = await api<CustomerPage>(root + '/customers?' + new URLSearchParams({ search: customerQuery.value, isActive: 'true', pageSize: '20' }), { signal: controller.signal })
-    if (!lifetime.signal.aborted && request === generation && !customer.value) matches.value = result.items
+    if (!lifetime.signal.aborted && request === generation && !customer.value) { matches.value = result.items; customerTotal.value = result.total }
   } catch (e) { if (!controller.signal.aborted && !lifetime.signal.aborted) searchError.value = errorMessage(e) }
   finally { if (request === generation && !lifetime.signal.aborted) searching.value = false }
 }
@@ -116,11 +118,11 @@ onMounted(initialize)
           <section class="dialog-section">
           <h3>Cliente e Entrega</h3>
           <template v-if="!customer">
-            <label class="search-input"><Search :size="18" aria-hidden="true" /><input v-model="customerQuery" type="search" aria-label="Buscar cliente do pedido" placeholder="Nome ou telefone do cliente" :disabled="disabled || selecting" /></label>
-            <label>Cliente<select v-model="customerChoice" required aria-label="Cliente do pedido" :disabled="disabled || searching || selecting || !matches.length" @change="chooseCustomer(customerChoice)"><option value="" disabled>Selecione o cliente</option><option v-for="match in matches" :key="match.id" :value="match.id">{{ match.name }} · {{ formatCustomerPhone(match.phoneNumber) }}</option></select></label>
+            <div class="order-customer-search"><label class="search-input"><Search :size="18" aria-hidden="true" /><input v-model="customerQuery" type="search" aria-label="Buscar cliente do pedido" placeholder="Nome ou telefone do cliente" :disabled="disabled || selecting" @keydown.enter.prevent="findCustomers" /></label><button type="button" class="button secondary" :disabled="disabled || selecting" @click="findCustomers"><Search :size="16" /> Buscar</button></div>
+            <label>Cliente<select v-model="customerChoice" required aria-label="Cliente do pedido" :disabled="disabled || searching || selecting || !matches.length" @change="chooseCustomer(customerChoice)"><option value="" disabled>{{ searching ? 'Buscando clientes…' : matches.length ? `Selecione o cliente · ${customerTotal} encontrado${customerTotal === 1 ? '' : 's'}` : 'Nenhum cliente encontrado' }}</option><option v-for="match in matches" :key="match.id" :value="match.id">{{ match.name }} · {{ formatCustomerPhone(match.phoneNumber) }}</option></select></label>
             <p v-if="searching || selecting" role="status" class="form-hint">Buscando cliente…</p>
             <p v-else-if="!matches.length && !searchError" class="form-hint">Nenhum cliente ativo encontrado. Cadastre o cliente em Clientes ou ajuste a busca.</p>
-            <p v-else-if="matches.length === 20" class="form-hint">Exibindo até 20 clientes. Refine a busca por nome ou telefone se necessário.</p>
+            <p v-else-if="!searchError" class="form-hint" role="status">{{ customerTotal === 1 ? '1 cliente encontrado.' : `${customerTotal} clientes encontrados.` }} Abra o campo Cliente para selecionar.<template v-if="customerTotal > matches.length"> Exibindo os primeiros {{ matches.length }}; refine a busca por nome ou telefone.</template></p>
             <button v-if="searchError" type="button" class="button secondary" :disabled="disabled || searching || selecting" @click="findCustomers">Tentar novamente</button>
           </template>
           <template v-else>
@@ -135,8 +137,8 @@ onMounted(initialize)
           <p class="form-hint">O pagamento combinado não registra quitação. {{ customer?.allowPayLater ? 'Cliente autorizado para pagamento posterior.' : 'Pagamento posterior exige autorização no cadastro do cliente.' }}</p>
           </section>
           <fieldset v-for="(line, index) in lines" :key="line.key" class="order-line" :disabled="disabled"><legend>Item {{ index + 1 }}</legend><div class="order-line-heading"><label>Produto<select v-model="line.productId" required :aria-label="`Produto do item ${index + 1}`" @change="changeProduct(line)"><option value="" disabled>Selecione o produto</option><option v-if="line.productId && !current(line)" :value="line.productId" disabled>Produto indisponível — selecione outro</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }} · {{ product.code }}</option></select></label><button type="button" class="icon-button danger-text" :aria-label="`Remover item ${index + 1}`" :disabled="disabled || lines.length === 1" @click="lines.splice(index, 1)"><Trash2 :size="18" /></button></div>
-            <div class="order-field-grid"><label>Modalidade<select v-model="line.mode" :aria-label="`Modalidade do item ${index + 1}`" @change="line.deferred = 0"><option v-for="mode in saleModes" :key="mode.value" :value="mode.value" :disabled="salePrice(current(line), mode.value) === null">{{ mode.label }}</option></select></label><label>Quantidade<input v-model="line.quantity" type="number" inputmode="numeric" min="1" max="2147483647" step="1" required :aria-label="`Quantidade do item ${index + 1}`" /></label><label v-if="line.mode === 'exchange'">Devolver depois<input v-model="line.deferred" type="number" inputmode="numeric" min="0" :max="Number(line.quantity)" step="1" required :disabled="!customer?.allowContainerReturnLater || disabled" :aria-label="`Recipientes para devolver depois do item ${index + 1}`" /></label></div>
-            <p class="form-hint" v-if="line.mode === 'exchange'">Entregar {{ line.quantity || 0 }} cheio(s), recolher {{ Math.max(0, Number(line.quantity) - Number(line.deferred)) }} vazio(s) e deixar {{ line.deferred || 0 }} para devolver depois. {{ customer?.allowContainerReturnLater ? '' : 'Devolução posterior exige autorização no cadastro do cliente.' }}</p><p v-else class="form-hint">{{ line.mode === 'full_container' ? 'Entregar cheio, sem recolher recipiente.' : 'Entregar recipiente vazio, sem recolher outro.' }}</p>
+            <div class="order-field-grid"><label>Modalidade<select v-model="line.mode" :aria-label="`Modalidade do item ${index + 1}`" @change="line.deferred = 0"><option v-for="mode in saleModes.filter(m => (m.value === 'unit') === (current(line)?.kind === 'standard'))" :key="mode.value" :value="mode.value" :disabled="salePrice(current(line), mode.value) === null">{{ mode.label }}</option></select></label><label>Quantidade<input v-model="line.quantity" type="number" inputmode="numeric" min="1" max="2147483647" step="1" required :aria-label="`Quantidade do item ${index + 1}`" /></label><label v-if="line.mode === 'exchange'">Devolver depois<input v-model="line.deferred" type="number" inputmode="numeric" min="0" :max="Number(line.quantity)" step="1" required :disabled="!customer?.allowContainerReturnLater || disabled" :aria-label="`Recipientes para devolver depois do item ${index + 1}`" /></label></div>
+            <p class="form-hint" v-if="line.mode === 'exchange'">Entregar {{ line.quantity || 0 }} cheio(s), recolher {{ Math.max(0, Number(line.quantity) - Number(line.deferred)) }} vazio(s) e deixar {{ line.deferred || 0 }} para devolver depois. {{ customer?.allowContainerReturnLater ? '' : 'Devolução posterior exige autorização no cadastro do cliente.' }}</p><p v-else class="form-hint">{{ line.mode === 'unit' ? 'Entregar as unidades do produto.' : line.mode === 'full_container' ? 'Entregar cheio, sem recolher recipiente.' : 'Entregar recipiente vazio, sem recolher outro.' }}</p>
             <div class="order-line-total"><span>Unitário: {{ salePrice(current(line), line.mode) === null ? '—' : formatPrice(salePrice(current(line), line.mode)!) }}</span><strong>Subtotal: {{ formatPrice(subtotal(line)) }}</strong></div>
           </fieldset>
           <p v-if="!products.length" class="form-hint">Cadastre e ative os produtos com preços antes de criar pedidos.</p><button type="button" class="button secondary" :disabled="disabled || lines.length >= 50" @click="addLine"><Plus :size="16" /> Adicionar item</button>

@@ -7,7 +7,9 @@ import 'package:onentrega_driver/app.dart';
 import 'package:onentrega_driver/data/driver_api.dart';
 import 'package:onentrega_driver/data/json_transport.dart';
 import 'package:onentrega_driver/data/models.dart';
+import 'package:onentrega_driver/data/route_models.dart';
 import 'package:onentrega_driver/session.dart';
+import 'package:onentrega_driver/order_details_page.dart';
 
 const a = Company(id: 'a', name: 'EMPRESA A');
 const b = Company(id: 'b', name: 'EMPRESA B');
@@ -42,6 +44,7 @@ class FakeTransport implements JsonTransport {
     String path, {
     Json? body,
     Map<String, String> headers = const {},
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     calls.add((method: method, path: path, body: body, headers: headers));
     return replies.removeAt(0);
@@ -49,6 +52,47 @@ class FakeTransport implements JsonTransport {
 }
 
 class FakeGateway implements DriverGateway {
+  @override
+  Future<DriverItinerary> loadItinerary(
+    String companyId,
+    String shiftId,
+  ) async => throw UnimplementedError();
+  @override
+  Future<DriverItinerary> reorderItinerary(
+    String companyId,
+    String shiftId,
+    String version,
+    List<String> dispatchIds,
+  ) async => throw UnimplementedError();
+  @override
+  Future<DeliveryRoute> calculateItinerary(
+    String companyId,
+    String shiftId,
+  ) async => throw UnimplementedError();
+  @override
+  Future<DeliveryRoute> calculateRoute(
+    String companyId,
+    String orderId,
+    String dispatchId,
+  ) async => throw UnimplementedError();
+  @override
+  Future<void> reportPosition(
+    String companyId,
+    String shiftId,
+    Json body,
+  ) async {}
+  @override
+  Future<void> checkConnection() async {}
+  @override
+  String? get sessionUserId => 'p';
+  @override
+  Future<Json> sendDelivery(
+    String companyId,
+    String orderId,
+    String dispatchId,
+    String kind,
+    Json body,
+  ) async => throw UnimplementedError();
   final pending = <String, Completer<CompanyAccess>>{};
   int cleared = 0;
   int logins = 0;
@@ -61,9 +105,32 @@ class FakeGateway implements DriverGateway {
   @override
   Future<OperationAccess> loadOperation(
     String companyId,
-    String branchId,
-  ) async =>
+    String branchId, {
+    int ordersPage = 1,
+  }) async =>
       pendingOperation == null ? operation : await pendingOperation!.future;
+  int completedRequests = 0;
+  bool failCompleted = false;
+  Completer<DriverOrderPage>? pendingCompleted;
+  @override
+  Future<DriverOrderPage> loadCompletedOrders(
+    String companyId,
+    String shiftId, {
+    int page = 1,
+  }) async {
+    completedRequests++;
+    if (failCompleted) throw const ApiFailure('Sem conexão', retryable: true);
+    if (pendingCompleted != null) return pendingCompleted!.future;
+    final rows = operation.orders
+        .where((o) => o.dispatchStatus == 'delivered')
+        .toList();
+    return DriverOrderPage(
+      rows.skip((page - 1) * 20).take(20).toList(),
+      rows.length,
+      page,
+    );
+  }
+
   @override
   Future<OperationalShift> openShift(
     String companyId,
@@ -78,6 +145,12 @@ class FakeGateway implements DriverGateway {
       branchName: 'FILIAL a',
       vehicleName: 'MOTO AZUL',
       vehiclePlate: 'ABC1D23',
+      vehicleType:
+          operation.vehicles
+              .where((v) => v.id == vehicleId)
+              .firstOrNull
+              ?.type ??
+          'other',
       status: 'open',
       openedAt: DateTime.utc(2026, 11, 26, 15),
       version: 1,
@@ -105,6 +178,7 @@ class FakeGateway implements DriverGateway {
       branchName: shift.branchName,
       vehicleName: shift.vehicleName,
       vehiclePlate: shift.vehiclePlate,
+      vehicleType: shift.vehicleType,
       status: 'closing',
       openedAt: shift.openedAt,
       version: 2,
@@ -118,10 +192,23 @@ class FakeGateway implements DriverGateway {
   }
 
   @override
-  Future<Person> signIn(String phone, String password) async {
+  Future<Person> signIn(
+    String phone,
+    String password, {
+    bool remember = false,
+  }) async {
     logins++;
     return person;
   }
+
+  @override
+  Future<Person?> restoreSession() async => null;
+  @override
+  Future<void> forgetSession() async => clearSession();
+  @override
+  String? get rememberedPhone => null;
+  @override
+  bool get hasRememberedSession => false;
 
   @override
   Future<CompanyAccess> loadCompany(String id) =>
@@ -133,6 +220,64 @@ class FakeGateway implements DriverGateway {
 }
 
 void main() {
+  final assignedOrder = {
+    'id': 'order-1',
+    'dispatchId': 'trip-1',
+    'dispatchNumber': 1,
+    'number': 1,
+    'customerName': 'CLIENTE TESTE',
+    'customerPhoneNumber': '41999997777',
+    'address': {
+      'label': 'CASA',
+      'addressDetails': {
+        'street': 'RUA TESTE',
+        'number': '10',
+        'neighborhood': 'CENTRO',
+        'city': 'CURITIBA',
+        'state': 'PR',
+        'postalCode': '80000000',
+      },
+      'reference': 'PORTAO AZUL',
+    },
+    'paymentTiming': 'later',
+    'allowContainerReturnLaterSnapshot': true,
+    'paymentMethod': 'pix',
+    'total': 1200.5,
+    'notes': 'CUIDADO COM O PORTAO',
+    'assignment': {
+      'pendingCargo': [
+        {
+          'productId': 'water',
+          'productName': 'AGUA 20L',
+          'missingFull': 0,
+          'missingEmpty': 1,
+        },
+      ],
+    },
+    'items': [
+      {
+        'id': 'gas-line',
+        'productId': 'gas',
+        'unitPrice': 120.0,
+        'deferredContainerQuantity': 1,
+        'productName': 'GAS 13KG',
+        'mode': 'exchange',
+        'quantity': 2,
+        'instruction':
+            'Entregar 2 cheios; recolher 1 vazio; 1 para devolução posterior.',
+      },
+      {
+        'id': 'water-line',
+        'productId': 'water',
+        'unitPrice': 45.0,
+        'deferredContainerQuantity': 0,
+        'productName': 'AGUA 20L',
+        'mode': 'empty_container',
+        'quantity': 1,
+        'instruction': 'Entregar 1 vazio, sem recolher outro recipiente.',
+      },
+    ],
+  };
   Future<void> prepare(DriverSession session, FakeGateway gateway) async {
     await session.signIn('41900000001', 'test-only');
     final pending = session.selectCompany(a);
@@ -266,6 +411,11 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       expect(session.operation!.shift!.status, 'open');
+      await tester.scrollUntilVisible(
+        find.byType(ShiftPanel),
+        -250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Solicitar Fechamento'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Solicitar Fechamento'));
@@ -281,11 +431,199 @@ void main() {
     },
   );
   test(
+    'Cargo API reads only the current shift in the selected company',
+    () async {
+      final transport = FakeTransport([
+        const JsonReply(200, {'id': 's', 'tenantId': 'a', 'unitId': 'a-1'}),
+        const JsonReply(200, {
+          'id': 's',
+          'unitId': 'a-1',
+          'unitName': 'FILIAL',
+          'vehicleName': 'MOTO',
+          'vehiclePlate': 'ABC1D23',
+          'status': 'open',
+          'openedAt': '2026-11-27T15:00:00Z',
+          'version': 2,
+        }),
+        const JsonReply(200, {
+          'balances': [
+            {
+              'productId': 'p',
+              'name': 'AGUA 20L',
+              'fullQuantity': 10,
+              'emptyQuantity': 2,
+            },
+          ],
+        }),
+        const JsonReply(200, {'items': [], 'total': 0, 'page': 1}),
+      ]);
+      final operation = await DriverApi(transport).loadOperation('a', 'a-1');
+      expect(operation.cargo.single.name, 'AGUA 20L');
+      expect(operation.cargo.single.full, 10);
+      expect(operation.cargo.single.empty, 2);
+      expect(transport.calls[2].path, '/api/v1/tenants/a/shifts/s/cargo');
+      expect(
+        transport.calls.last.path,
+        '/api/v1/tenants/a/shifts/s/orders?page=1&status=active',
+      );
+      final other = FakeTransport([
+        const JsonReply(200, {'id': 's', 'tenantId': 'b', 'unitId': 'b-1'}),
+      ]);
+      expect((await DriverApi(other).loadOperation('a', 'a-1')).cargo, isEmpty);
+      expect(other.calls, hasLength(1));
+      final otherBranch = FakeTransport([
+        const JsonReply(200, {'id': 's', 'tenantId': 'a', 'unitId': 'a-2'}),
+      ]);
+      final unavailable = await DriverApi(otherBranch)
+          .loadOperation('a', 'a-1');
+      expect(unavailable.shift, isNull);
+      expect(unavailable.orders, isEmpty);
+      expect(unavailable.cargo, isEmpty);
+      expect(otherBranch.calls, hasLength(1));
+    },
+  );
+  testWidgets(
+    'Current cargo is visible and closing keeps the same quantities',
+    (tester) async {
+      final gateway = FakeGateway();
+      final session = DriverSession(gateway);
+      await prepare(session, gateway);
+      await session.openShift(const ShiftVehicle('v', 'MOTO AZUL', 'ABC1D23'));
+      gateway.operation = OperationAccess(
+        gateway.operation.active,
+        gateway.operation.shift,
+        [],
+        cargo: const [CargoBalance('p', 'AGUA 20L', 10, 2)],
+      );
+      await session.refreshOperation();
+      await tester.pumpWidget(DriverApp(session: session));
+      await tester.ensureVisible(find.text('Minha Carga'));
+      await tester.pumpAndSettle();
+      expect(find.text('AGUA 20L'), findsOneWidget);
+      expect(find.text('10 cheios · 2 vazios'), findsOneWidget);
+      await session.requestClose();
+      await tester.pumpAndSettle();
+      expect(session.operation!.cargo.single.full, 10);
+      expect(session.operation!.cargo.single.empty, 2);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+    },
+  );
+  test(
+    'Assigned orders use the authenticated shift and requested page',
+    () async {
+      final transport = FakeTransport([
+        const JsonReply(200, {'id': 's', 'tenantId': 'a', 'unitId': 'a-1'}),
+        const JsonReply(200, {
+          'id': 's',
+          'unitId': 'a-1',
+          'unitName': 'FILIAL',
+          'vehicleName': 'MOTO',
+          'vehiclePlate': 'ABC1D23',
+          'status': 'open',
+          'openedAt': '2026-11-27T15:00:00Z',
+          'version': 3,
+        }),
+        const JsonReply(200, {'balances': []}),
+        JsonReply(200, {
+          'items': [assignedOrder],
+          'total': 21,
+          'page': 2,
+        }),
+      ]);
+      final operation = await DriverApi(transport)
+          .loadOperation('a', 'a-1', ordersPage: 2);
+      expect(
+        transport.calls.last.path,
+        '/api/v1/tenants/a/shifts/s/orders?page=2&status=active',
+      );
+      expect(operation.ordersTotal, 21);
+      expect(operation.ordersPage, 2);
+      expect(operation.orders.single.payment, 'Pagamento posterior · Pix');
+      expect(operation.orders.single.address, contains('PORTAO AZUL'));
+      expect(operation.orders.single.items[0], contains('Carga'));
+      expect(operation.orders.single.items[1], contains('Somente Recipiente'));
+      expect(operation.orders.single.dispatchId, 'trip-1');
+      expect(operation.orders.single.allowContainerReturnLater, isTrue);
+      expect(
+        operation.orders.single.deferredLimit(
+          operation.orders.single.lines.first,
+        ),
+        2,
+      );
+      expect(operation.orders.single.pendingCargo.single.quantity, '1 vazio');
+      expect(
+        DriverOrder.fromJson({...assignedOrder, 'assignment': null})
+            .pendingCargo,
+        isEmpty,
+      );
+    },
+  );
+  testWidgets(
+    'Assigned order details show address money and collection instructions with explicit close',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final gateway = FakeGateway();
+      final session = DriverSession(gateway);
+      await prepare(session, gateway);
+      await session.openShift(const ShiftVehicle('v', 'MOTO AZUL', 'ABC1D23'));
+      gateway.operation = OperationAccess(
+        gateway.operation.active,
+        gateway.operation.shift,
+        [],
+        orders: [DriverOrder.fromJson(assignedOrder)],
+        ordersTotal: 1,
+      );
+      await session.refreshOperation();
+      await tester.pumpWidget(DriverApp(session: session));
+      await tester.scrollUntilVisible(find.text('#000001'), 300);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('#000001'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pedido #000001'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(OrderDetailsPage),
+          matching: find.text(
+            '1 × AGUA 20L - Somente Recipiente',
+            findRichText: true,
+          ),
+        ),
+        findsNWidgets(2),
+      );
+      expect(find.text('Vazios previstos para recolher: 1'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('order-details-total')),
+          matching: find.text('R\$ 1.200,50'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Pedido #000001'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pedido #000001'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+    },
+  );
+  test(
     'Login uses CSRF and bearer; filters branches and removes bearer on logout',
     () async {
       final transport = FakeTransport([
         const JsonReply(200, {'token': 'csrf-test'}),
-        const JsonReply(200, {'accessToken': 'test-token'}),
+        const JsonReply(200, {
+          'accessToken': 'test-token',
+          'refreshToken': 'refresh-test',
+          'expiresIn': 3600,
+        }),
         const JsonReply(200, {
           'id': 'p',
           'name': 'TESTE',

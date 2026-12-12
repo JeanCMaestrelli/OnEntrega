@@ -6,6 +6,7 @@ using Npgsql;
 using OnEntrega.Api.Tenancy;
 using OnEntrega.Api.Authentication;
 using OnEntrega.Application.Access;
+using OnEntrega.Application.Maps;
 using OnEntrega.Contracts.V1;
 using OnEntrega.Domain.Access;
 using OnEntrega.Infrastructure.Authentication;
@@ -32,11 +33,18 @@ public static class AccessEndpoints
         tenant.MapCatalogEndpoints();
         tenant.MapInventoryEndpoints();
         tenant.MapContainerEndpoints();
+        tenant.MapPaymentEndpoints();
         tenant.MapOrderEndpoints();
         tenant.MapShiftEndpoints();
+        tenant.MapOverviewEndpoints();
+        tenant.MapFinanceEndpoints();
+        tenant.MapOperationMapEndpoints();
         tenant.MapGet("/context", (TenantContext ctx) => Results.Ok(new ContextResponse(
             ctx.TenantId!.Value, ctx.MembershipId!.Value, ctx.AllUnits,
             ctx.UnitIds.ToArray(), ctx.Permissions.Order().ToArray())));
+        tenant.MapGet("/units/address-location/config", (IAddressGeocoder geocoder) => Results.Ok(new { geocodingAvailable = geocoder.Available }))
+            .AddEndpointFilter(new PermissionFilter(Permissions.UnitsManage));
+        tenant.MapPost("/units/address-location/search", SearchUnitLocation).AddEndpointFilter(new PermissionFilter(Permissions.UnitsManage)).RequireRateLimiting("geocoding");
         tenant.MapGet("/units", GetUnits).AddEndpointFilter(new PermissionFilter(Permissions.UnitsRead));
         tenant.MapGet("/units/{unitId:guid}", GetUnit).AddEndpointFilter(new PermissionFilter(Permissions.UnitsRead));
         tenant.MapPost("/units", CreateUnit).AddEndpointFilter(new PermissionFilter(Permissions.UnitsManage));
@@ -184,6 +192,7 @@ public static class AccessEndpoints
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.CatalogRead });
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.InventoryRead });
         db.RolePermissions.Add(new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = Permissions.CustomerContainersRead });
+        db.RolePermissions.AddRange(new[] { Permissions.CustomerPaymentsRead, Permissions.CustomerPaymentsManage }.Select(p => new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = p }));
         db.RolePermissions.AddRange(new[] { Permissions.OrdersRead, Permissions.OrdersManage }.Select(p => new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = p }));
         db.RolePermissions.AddRange(new[] { Permissions.CustomersRead, Permissions.CustomersManage }.Select(p =>
             new RolePermission { TenantId = company.Id, RoleId = attendantRole.Id, Permission = p }));
@@ -192,6 +201,22 @@ public static class AccessEndpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Created($"/api/v1/tenants/{company.Id}/context", new TenantResponse(company.Id, company.Name, unit.Id, company.LegalName));
+    }
+
+    private static async Task<IResult> SearchUnitLocation(AddressDetails request, IAddressGeocoder geocoder, CancellationToken ct)
+    {
+        var address = RegistrationText.Upper(request)!;
+        if (!Validator.TryValidateObject(address, new ValidationContext(address), [], true))
+            return Results.Problem(statusCode: 400, title: "Preencha o endereço completo antes de buscar a localização.");
+        if (!geocoder.Available) return Results.Problem(statusCode: 503, title: "Busca de endereços ainda não configurada. Marque o ponto manualmente ou salve com localização pendente.");
+        try
+        {
+            var results = await geocoder.SearchAsync(new(address.PostalCode, address.Street, address.Number, address.City, address.State), ct);
+            return Results.Ok(GeocodingMatches.ForPostalCode(results, address.PostalCode)
+                .Select(x => new GeocodingCandidate(x.Latitude, x.Longitude, x.Address, x.Precision, x.PostalCode!)));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        { return Results.Problem(statusCode: 503, title: "A busca está indisponível. Marque o ponto manualmente ou salve com localização pendente."); }
     }
 
     private static async Task<IResult> GetUnits(AppDbContext db, TenantContext ctx, CancellationToken ct)
@@ -212,12 +237,12 @@ public static class AccessEndpoints
     private static async Task<IResult> CreateUnit(CreateUnitRequest request, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         request = request with { Name = RegistrationText.Upper(request.Name), Address = RegistrationText.Upper(request.Address),
-            AddressDetails = RegistrationText.Upper(request.AddressDetails) };
+            AddressDetails = RegistrationText.Upper(request.AddressDetails), Location = request.Location is { } point ? point with { ConfirmedAddress = RegistrationText.Upper(point.ConfirmedAddress) } : null };
         if (Validate(request) is { } error) return error;
         // Only a company-wide administrator can create additional units.
         if (!ctx.AllUnits) return Results.Forbid();
         var unit = new Unit { TenantId = ctx.TenantId!.Value, Name = request.Name.Trim(), Address = request.Address.Trim() };
-        ApplyAddress(unit, request.Address, request.AddressDetails);
+        ApplyAddress(unit, request.Address, request.AddressDetails, request.Location);
         db.Units.Add(unit);
         Audit(db, unit.TenantId, ctx.UserId!.Value, "unit.created", unit.Id);
         await db.SaveChangesAsync(ct);
@@ -228,13 +253,13 @@ public static class AccessEndpoints
         AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         request = request with { Name = RegistrationText.Upper(request.Name), Address = RegistrationText.Upper(request.Address),
-            AddressDetails = RegistrationText.Upper(request.AddressDetails) };
+            AddressDetails = RegistrationText.Upper(request.AddressDetails), Location = request.Location is { } point ? point with { ConfirmedAddress = RegistrationText.Upper(point.ConfirmedAddress) } : null };
         if (Validate(request) is { } error) return error;
         if (!ctx.CanAccessUnit(unitId)) return Results.NotFound();
         var unit = await db.Units.SingleOrDefaultAsync(u => u.Id == unitId, ct);
         if (unit is null) return Results.NotFound();
         if (unit.Version != request.ExpectedVersion) return VersionConflict();
-        unit.Name = request.Name.Trim(); ApplyAddress(unit, request.Address, request.AddressDetails); unit.Version++;
+        unit.Name = request.Name.Trim(); ApplyAddress(unit, request.Address, request.AddressDetails, request.Location); unit.Version++;
         Audit(db, unit.TenantId, ctx.UserId!.Value, "unit.updated", unit.Id);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return VersionConflict(); }
@@ -398,11 +423,20 @@ public static class AccessEndpoints
         return Results.NoContent();
     }
 
-    private static UnitResponse ToResponse(Unit u) => new(u.Id, u.Name, u.Address, u.IsActive, u.Version,
-        u.PostalCode is null ? null : new AddressDetails(u.PostalCode, u.Street!, u.Number!, u.Neighborhood!, u.City!, u.State!));
+    private static AddressDetails? UnitDetails(Unit u) => u.PostalCode is null ? null : new(u.PostalCode, u.Street!, u.Number!, u.Neighborhood!, u.City!, u.State!);
+    private static UnitResponse ToResponse(Unit u) => new(u.Id, u.Name, u.Address, u.IsActive, u.Version, UnitDetails(u),
+        u.Latitude.HasValue ? new(u.Latitude.Value, u.Longitude!.Value, u.LocationProvider!, UnitDetails(u)!, u.LocationConfirmedAt!.Value) : null);
 
-    private static void ApplyAddress(Unit unit, string legacyAddress, AddressDetails? details)
+    private static void ApplyAddress(Unit unit, string legacyAddress, AddressDetails? details, UnitLocationRequest? location = null)
     {
+        var oldDetails = UnitDetails(unit);
+        var physicalChange = details is null ? unit.Address != legacyAddress.Trim() : oldDetails != details;
+        if (location is not null) {
+            unit.Latitude = location.Latitude; unit.Longitude = location.Longitude;
+            unit.LocationProvider = location.Provider; unit.LocationConfirmedAt = DateTimeOffset.UtcNow;
+        } else if (physicalChange) {
+            unit.Latitude = unit.Longitude = null; unit.LocationProvider = null; unit.LocationConfirmedAt = null;
+        }
         if (details is null)
         {
             // Legacy clients can still edit free-text addresses without leaving stale structured data.
@@ -434,6 +468,11 @@ public static class AccessEndpoints
             _ => null
         };
         if (details is not null) Validator.TryValidateObject(details, new ValidationContext(details), errors, true);
+        var location = request switch { CreateUnitRequest unit => unit.Location, UpdateUnitRequest unit => unit.Location, _ => null };
+        if (location is not null && (!double.IsFinite(location.Latitude) || !double.IsFinite(location.Longitude)
+            || Math.Abs(location.Latitude) > 90 || Math.Abs(location.Longitude) > 180 || location.Provider is not ("manual" or "geoapify")
+            || details is null || location.ConfirmedAddress is null || location.ConfirmedAddress != details))
+            errors.Add(new ValidationResult("Confira novamente a localização desta filial no mapa.", ["Location"]));
         if (errors.Count == 0) return null;
         return Results.ValidationProblem(errors.SelectMany(e => e.MemberNames.Select(name => (name, e.ErrorMessage)))
             .GroupBy(e => e.name).ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage ?? "Valor inválido.").ToArray()));

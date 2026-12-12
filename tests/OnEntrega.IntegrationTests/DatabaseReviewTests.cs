@@ -38,6 +38,29 @@ public sealed class DatabaseReviewTests(AccessFixture fixture) : IClassFixture<A
     private string AdminConnection => new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ONENTREGA_TEST_ADMIN_CS")!)
         { Database = new NpgsqlConnectionStringBuilder(fixture.RuntimeConnection).Database }.ConnectionString;
 
+    [Theory]
+    [InlineData("exchange_price")]
+    [InlineData("full_container_price")]
+    [InlineData("empty_container_price")]
+    public async Task Catalog_constraints_reject_nonfinite_prices_even_with_direct_SQL(string column)
+    {
+        // Column names come only from this fixed test data, never from a request.
+        Assert.Contains(column, new[] { "exchange_price", "full_container_price", "empty_container_price" });
+        var (_, order) = await Setup(fixture.OwnerA, fixture.CompanyA);
+        await using var connection = new NpgsqlConnection(fixture.RuntimeConnection);
+        await connection.OpenAsync();
+        await using var tx = await connection.BeginTransactionAsync();
+        await using (var scope = new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)", connection))
+        { scope.Parameters.AddWithValue("tenant", fixture.CompanyA.Id.ToString()); await scope.ExecuteNonQueryAsync(); }
+        await using var command = new NpgsqlCommand($"UPDATE catalog_products SET {column}='NaN'::numeric WHERE tenant_id=@tenant AND id=@product", connection);
+        command.Parameters.AddWithValue("tenant", fixture.CompanyA.Id);
+        command.Parameters.AddWithValue("product", order.Items[0].ProductId);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal("ck_catalog_prices_finite", error.ConstraintName);
+        await tx.RollbackAsync();
+    }
+
     [Fact]
     public async Task Database_constraints_reject_duplicate_primary_positions_foreign_customer_address_and_invalid_history()
     {
@@ -178,6 +201,11 @@ public sealed class DatabaseReviewTests(AccessFixture fixture) : IClassFixture<A
             """, connection).ExecuteScalarAsync();
         Assert.Equal(0L, missingTenants);
         Assert.Equal(1L, await new NpgsqlCommand("SELECT count(*) FROM pg_statistic_ext WHERE stxname='st_orders_scope'", connection).ExecuteScalarAsync());
+        Assert.Equal(0L, await new NpgsqlCommand("SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace AND (NOT convalidated OR NOT conenforced)", connection).ExecuteScalarAsync());
+        Assert.Equal(0L, await new NpgsqlCommand("""
+            SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid=i.indrelid
+            WHERE t.relnamespace='public'::regnamespace AND (NOT i.indisvalid OR NOT i.indisready)
+            """, connection).ExecuteScalarAsync());
     }
 
     [Fact]

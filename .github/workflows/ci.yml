@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [master, 'codex/**']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: API, Central e imagem Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci_admin
+          POSTGRES_PASSWORD: ci-disposable-database-only
+          POSTGRES_DB: onentrega_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci_admin -d onentrega_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      ONENTREGA_TEST_ADMIN_CS: Host=localhost;Port=5432;Database=onentrega_ci;Username=ci_admin;Password=ci-disposable-database-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - name: Instalar dependências da Central
+        run: npm install --global npm@11.6.2 && npm ci
+        working-directory: src/web
+      - name: Testar regras da Central
+        run: npm run test:unit
+        working-directory: src/web
+      - name: Compilar Central
+        run: npm run build
+        working-directory: src/web
+      - name: Testar API e isolamento entre empresas
+        run: dotnet test tests/OnEntrega.IntegrationTests --configuration Release --logger 'trx;LogFileName=backend.trx' --results-directory work/test-results
+      - name: Preparar Chromium e certificado descartável de teste
+        working-directory: src/web
+        run: |
+          npx playwright install --with-deps chromium
+          mkdir -p ../../work/https
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ../../work/https/ci.key -out ../../work/https/ci.crt -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+          openssl pkcs12 -export -out ../../work/https/ci.pfx -inkey ../../work/https/ci.key -in ../../work/https/ci.crt -passout pass:ci-disposable-certificate
+      - name: Validar fluxos da Central no navegador
+        env:
+          ONENTREGA_TEST_CERTIFICATE: ${{ github.workspace }}/work/https/ci.pfx
+          ONENTREGA_TEST_CERTIFICATE_PASSWORD: ci-disposable-certificate
+          ONENTREGA_WEB_PATH: ${{ github.workspace }}/src/web
+        run: dotnet run --project tests/OnEntrega.BrowserHost --configuration Release
+      - name: Construir imagem de produção sem publicar
+        run: |
+          docker build --tag onentrega:ci --build-arg REVISION="$GITHUB_SHA" .
+          test "$(docker image inspect onentrega:ci --format '{{.Config.User}}')" = app
+          docker run --rm --entrypoint sh onentrega:ci -c 'test -s /app/wwwroot/index.html && test -s /app/deploy/migrations.sql && test -w /data/keys'
+      - name: Guardar resultados dos testes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: validation-${{ github.run_id }}
+          path: |
+            work/test-results/
+            work/web-test-results/
+          retention-days: 7
+          if-no-files-found: ignore

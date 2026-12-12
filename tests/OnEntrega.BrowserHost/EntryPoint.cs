@@ -2,6 +2,7 @@ using System.Diagnostics;
 using OnEntrega.IntegrationTests;
 using System.Net.Http.Json;
 using OnEntrega.Contracts.V1;
+using OnEntrega.Application.Maps;
 
 namespace OnEntrega.BrowserHost;
 
@@ -10,7 +11,11 @@ internal static class EntryPoint
     public static async Task<int> Main(string[] args)
     {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-        var fixture = new AccessFixture { BrowserHost = true };
+        var fixture = new AccessFixture {
+            BrowserHost = true,
+            RoutePlanner = args.Contains("--mobile-flow", StringComparer.Ordinal)
+                || Environment.GetEnvironmentVariable("ONENTREGA_TEST_ITINERARY_ROUTES") == "1" ? new TestRoutePlanner() : null
+        };
         try
         {
             await fixture.InitializeAsync();
@@ -49,5 +54,15 @@ internal static class EntryPoint
             return tests.ExitCode;
         }
         finally { await fixture.DisposeAsync(); }
+    }
+
+    // Explicit test-host opt-in: no coordinates or API keys leave the local fixture.
+    private sealed class TestRoutePlanner : IRoutePlanner
+    {
+        public bool Available => true;
+        public Task<PlannedRoute?> CalculateAsync(RouteLocation origin, RouteLocation destination, string mode, CancellationToken ct) =>
+            Task.FromResult<PlannedRoute?>(new([
+                [[origin.Longitude, origin.Latitude], [origin.Longitude, destination.Latitude], [destination.Longitude, destination.Latitude]]
+            ], 1750, 245));
     }
 }

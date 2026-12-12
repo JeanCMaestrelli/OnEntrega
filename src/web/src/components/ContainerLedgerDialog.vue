@@ -7,12 +7,12 @@ import type { Customer, CustomerSummary, Unit, Product, ProductPage, ContainerDe
 import AppDialog from './AppDialog.vue'
 import Notice from './Notice.vue'
 
-const props = defineProps<{ customer: CustomerSummary }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ customer: Pick<CustomerSummary, 'id' | 'name'>; initialUnitId?: string; orderId?: string }>()
+const emit = defineEmits<{ close: []; changed: [] }>()
 const root = `/tenants/${session.context!.tenantId}`
 const base = `${root}/customers/${props.customer.id}/containers`
 const units = ref<Unit[]>([]), unitId = ref(''), products = ref<Product[]>([]), customer = ref<Customer | null>(null)
-const tab = ref<'debts' | 'history'>('debts'), status = ref('all'), page = ref(1)
+const tab = ref<'debts' | 'history'>('debts'), status = ref(props.orderId ? 'pending' : 'all'), page = ref(1)
 const debts = ref<ContainerDebtPage | null>(null), history = ref<ContainerEntryPage | null>(null)
 const initializing = ref(true), loading = ref(false), saving = ref(false), error = ref(''), formError = ref(''), success = ref('')
 const mode = ref<'view' | 'pending' | 'return'>('view'), selected = ref<ContainerDebt | null>(null)
@@ -39,7 +39,7 @@ async function initialize() {
       api<Unit[]>(root + '/units', { signal: lifetime.signal }),
       api<Customer>(`${root}/customers/${props.customer.id}`, { signal: lifetime.signal }),
     ])
-    units.value = available; customer.value = record; unitId.value = available.some(u => u.id === unitId.value) ? unitId.value : available[0]?.id ?? ''
+    units.value = available; customer.value = record; unitId.value = available.some(u => u.id === unitId.value) ? unitId.value : available.find(u => u.id === props.initialUnitId)?.id ?? available[0]?.id ?? ''
     if (can('customers.containers.manage')) {
       const all: Product[] = []; let current = 1
       while (true) {
@@ -48,7 +48,7 @@ async function initialize() {
         if (current * result.pageSize >= result.total) break
         current++
       }
-      products.value = all
+      products.value = all.filter(p => p.kind !== 'standard')
     }
   } catch (e) { if (!lifetime.signal.aborted) error.value = errorMessage(e) }
   finally { initializing.value = false }
@@ -58,10 +58,10 @@ async function load() {
   if (initializing.value || !unitId.value || lifetime.signal.aborted) return
   controller?.abort(); const current = new AbortController(); controller = current; const request = ++generation
   loading.value = true; error.value = ''
-  const params = new URLSearchParams({ unitId: unitId.value, page: String(page.value), pageSize: '20' })
+  const params = new URLSearchParams({ unitId: unitId.value, page: String(page.value), pageSize: '20' }); if (props.orderId) params.set('orderId', props.orderId)
   try {
     const [list, events] = await Promise.all([
-      api<ContainerDebtPage>(base + '?' + new URLSearchParams({ unitId: unitId.value, status: status.value, page: String(tab.value === 'debts' ? page.value : 1), pageSize: '20' }), { signal: current.signal }),
+      api<ContainerDebtPage>(base + '?' + new URLSearchParams({ unitId: unitId.value, status: status.value, page: String(tab.value === 'debts' ? page.value : 1), pageSize: '20', ...(props.orderId ? { orderId: props.orderId } : {}) }), { signal: current.signal }),
       api<ContainerEntryPage>(base + '/history?' + params, { signal: current.signal }),
     ])
     if (request !== generation || lifetime.signal.aborted) return
@@ -89,7 +89,7 @@ async function save() {
         : { operationId: operationId.value, unitId: unitId.value, productId: productId.value, quantity, reason: reason.value, reference: reference.value },
     })
     success.value = mode.value === 'return' ? 'Devolução registrada e vazios recebidos no estoque da filial.' : 'Pendência registrada no extrato do cliente.'
-    mode.value = 'view'; selected.value = null; await load()
+    mode.value = 'view'; selected.value = null; emit('changed'); await load()
   } catch (e) {
     formError.value = errorMessage(e)
     conflict.value = e instanceof ApiError && ['container_version_conflict', 'container_operation_conflict'].includes(e.code ?? '')
@@ -105,15 +105,15 @@ onMounted(initialize)
         <Notice :message="error" /><Notice :message="success" kind="success" /><Notice :message="formError" />
         <div v-if="initializing" class="loading-state" role="status"><span class="spinner" /> Carregando extrato…</div>
         <template v-else-if="mode === 'view'">
-          <div class="container-ledger-controls"><label>Filial<select v-model="unitId" :disabled="loading" aria-label="Filial do extrato"><option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.name }}{{ unit.isActive ? '' : ' · inativa' }}</option></select></label><button type="button" class="button secondary" :disabled="loading" @click="error ? initialize() : load()"><RefreshCw :size="16" /> Atualizar</button></div>
-          <p class="form-hint">Cada filial controla seus próprios recipientes. Os valores abaixo representam quantidades, independentemente do pagamento.</p>
+          <div class="container-ledger-controls"><label>Filial<select v-model="unitId" :disabled="loading || !!orderId" aria-label="Filial do extrato"><option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.name }}{{ unit.isActive ? '' : ' · inativa' }}</option></select></label><button type="button" class="button secondary" :disabled="loading" @click="error ? initialize() : load()"><RefreshCw :size="16" /> Atualizar</button></div>
+          <p class="form-hint">{{ orderId ? 'Exibindo somente os recipientes deste pedido.' : 'Cada filial controla seus próprios recipientes.' }} Os valores abaixo representam quantidades, independentemente do pagamento.</p>
           <div v-if="error" class="empty-state"><p>Não foi possível carregar o extrato. Use Atualizar para tentar novamente.</p></div>
           <div v-else-if="!units.length" class="empty-state"><p>Nenhuma filial disponível para consulta.</p></div>
           <template v-else>
             <div v-if="loading" class="loading-state" role="status"><span class="spinner" /> Atualizando extrato…</div>
             <template v-else>
               <div v-if="debts?.balances.length" class="container-balances"><article v-for="balance in debts.balances" :key="balance.productId"><strong>{{ balance.productName }}</strong><span>{{ number(balance.pendingQuantity) }} pendentes</span><small>{{ number(balance.quantity) }} registrados · {{ number(balance.returnedQuantity) }} devolvidos</small></article></div>
-              <div class="container-ledger-controls"><div class="tabs" aria-label="Listas de recipientes"><button type="button" :class="{ selected: tab === 'debts' }" @click="tab = 'debts'">Pendências</button><button type="button" :class="{ selected: tab === 'history' }" @click="tab = 'history'">Histórico</button></div><button v-if="mayManage" type="button" class="button primary" :disabled="!customer?.isActive || !customer.allowContainerReturnLater || !products.length" @click="open('pending')"><Plus :size="16" /> Registrar pendência</button></div>
+              <div class="container-ledger-controls"><div class="tabs" aria-label="Listas de recipientes"><button type="button" :class="{ selected: tab === 'debts' }" @click="tab = 'debts'">Pendências</button><button type="button" :class="{ selected: tab === 'history' }" @click="tab = 'history'">Histórico</button></div><button v-if="mayManage && !orderId" type="button" class="button primary" :disabled="!customer?.isActive || !customer.allowContainerReturnLater || !products.length" @click="open('pending')"><Plus :size="16" /> Registrar pendência</button></div>
               <p v-if="!customer?.allowContainerReturnLater" class="form-hint">Cliente sem autorização para novas pendências. As devoluções existentes continuam disponíveis.</p>
               <p v-if="mayManage && !products.length" class="form-hint">Cadastre um produto no catálogo antes de registrar pendências.</p>
               <template v-if="tab === 'debts'">

@@ -32,6 +32,10 @@ public sealed class CustomerAddress : ITenantOwned
     public required string State { get; set; }
     public string? Complement { get; set; }
     public string? Reference { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public string? LocationProvider { get; set; }
+    public DateTimeOffset? LocationConfirmedAt { get; set; }
     public bool IsPrimary { get; set; }
     public bool IsActive { get; set; } = true;
 }

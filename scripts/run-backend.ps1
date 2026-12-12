@@ -6,9 +6,11 @@ $taskPreviousCertificatePath = $env:ASPNETCORE_Kestrel__Certificates__Default__P
 $taskPreviousCertificatePassword = $env:ASPNETCORE_Kestrel__Certificates__Default__Password
 $taskPreviousBootstrapEmail = $env:Bootstrap__Email
 $taskPreviousBootstrapPassword = $env:Bootstrap__Password
+$taskPreviousGeoapifyKey = $env:Maps__Geoapify__ApiKey
 Push-Location $taskRoot
 try {
     $taskConfig = Get-Content -LiteralPath '.env' -Raw | ConvertFrom-StringData
+    if ($taskConfig.GEOAPIFY_API_KEY) { $env:Maps__Geoapify__ApiKey = $taskConfig.GEOAPIFY_API_KEY }
     $env:ConnectionStrings__Database = "Host=localhost;Port=54329;Database=onentrega;Username=onentrega_app;Password=$($taskConfig.ONENTREGA_APP_PASSWORD)"
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $taskBootstrapPath = Join-Path $taskRoot 'work\platform-admin.credential.xml'
@@ -28,6 +30,7 @@ try {
     $env:ASPNETCORE_Kestrel__Certificates__Default__Password = $taskPreviousCertificatePassword
     $env:Bootstrap__Email = $taskPreviousBootstrapEmail
     $env:Bootstrap__Password = $taskPreviousBootstrapPassword
+    $env:Maps__Geoapify__ApiKey = $taskPreviousGeoapifyKey
     $taskBootstrapCredential = $null
     Pop-Location
 }

@@ -1,3 +1,4 @@
+param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Release')
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskOriginalAdmin = $env:ONENTREGA_TEST_ADMIN_CS
@@ -16,7 +17,7 @@ try {
     $env:ONENTREGA_TEST_CERTIFICATE_PASSWORD = Get-Content -LiteralPath 'work\https\password.txt' -Raw
     $env:ONENTREGA_WEB_PATH = Join-Path $taskRoot 'src\web'
     $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $taskRoot 'work\playwright-browsers'
-    & "$PSScriptRoot\dotnet.ps1" run --project tests/OnEntrega.BrowserHost
+    & "$PSScriptRoot\dotnet.ps1" run --project tests/OnEntrega.BrowserHost --configuration $Configuration
     if ($LASTEXITCODE -ne 0) { throw 'Os testes de navegador falharam.' }
 } finally {
     $env:ONENTREGA_TEST_ADMIN_CS = $taskOriginalAdmin

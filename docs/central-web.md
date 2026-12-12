@@ -8,19 +8,46 @@ Interface Vue 3, TypeScript, Vue Router e Vite conectada à API .NET 10 e Postgr
 | --- | --- |
 | Entrada | Login por celular e senha na central, e por e-mail e senha na administração da plataforma |
 | Seleção de empresa | Mostra apenas vínculos ativos do usuário e permite atualizar os acessos |
-| Visão geral | Resumo das unidades autorizadas e da equipe, conforme as permissões |
+| Visão Geral | Painel operacional por filial: situação dos pedidos, entregas parciais, entregadores com turno aberto, conferências, pagamentos e recipientes pendentes; atalhos filtrados e acesso discreto |
+| Financeiro | Demonstrativo de vendas efetivamente entregues, recebimentos e saldo a receber por filial/período, com gráfico e detalhamento paginado |
 | Unidades | Busca, cadastro, edição e recuperação explícita de conflito de versão |
 | Equipe e acessos | Cadastra funcionários com celular/senha pela própria central; vincula contas existentes, edita nome/perfil/unidades e revoga acesso com confirmação |
 | Veículos | Cadastro e edição de nome, placa, tipo, filial e situação; busca, filtros e recuperação de conflito de versão |
 | Turnos Operacionais | Consulta por filial, entregador/veículo e situação; solicitação de fechamento pelo administrador, conferência manual e encerramento, com versão e histórico de auditoria |
 | Clientes | Cadastro por empresa com telefone, vários endereços, autorizações independentes de pagamento/devolução posterior, situação, pesquisa paginada e edição com versão; extrato de recipientes por filial |
-| Pedidos | Fila por filial, cadastro com preços e endereço preservados, edição enquanto pendente, cancelamento com motivo e histórico completo de versões; sem distribuição ou entrega nesta etapa |
+| Pedidos | Fila por filial, cadastro com preços e endereço preservados, atribuição em várias viagens, entregas parciais, pendências financeiras e de recipientes e histórico de versões |
 | Plataforma | Lista empresas e identidades; cadastra acesso, empresa, primeira unidade e responsável, com endereço em campos separados e consulta de CEP |
 | Minha conta | Botão **Alterar senha**, com senha atual, nova senha e confirmação; após salvar, solicita novo login |
 
-Menu lateral recolhível em celulares, tabelas com rolagem interna, diálogos com foco e fechamento manual somente pelo X ou Cancelar, estados de carregamento, listas vazias e possibilidade de tentar novamente após falha de conexão. Menus e títulos seguem iniciais maiúsculas nas palavras principais. Estoque de base oferece saldos e movimentações; [Pedidos](pedidos.md) oferece cadastro e fila, com distribuição e entrega ainda pendentes.
+Os cabeçalhos das páginas da Central e da Administração usam o padrão compacto do Mapa da Operação, compartilhado por `PageHeading.vue` e `workspace.css`: título, descrição, ícone, ações e espaçamento reduzidos, com adaptação para celular.
+
+Menu lateral recolhível em celulares, tabelas com rolagem interna, diálogos com foco e fechamento manual somente pelo X ou Cancelar, estados de carregamento, listas vazias e possibilidade de tentar novamente após falha de conexão. Menus e títulos seguem iniciais maiúsculas nas palavras principais. Estoque de base oferece saldos e movimentações; [Pedidos](pedidos.md) documenta a distribuição e as entregas.
 
 Não há dados operacionais simulados no produto. As empresas com endereços e e-mails de teste existem apenas no banco temporário dos testes.
+
+## Visão Geral da Operação
+
+`GET /api/v1/tenants/{tenantId}/overview?unitId=...` agrega os dados da filial autorizada diretamente no banco, mantendo o filtro de empresa, RLS e a validação de acesso à unidade. Sem `unitId`, seleciona uma filial autorizada, priorizando as ativas por nome. Os totais consideram todos os registros, enquanto as prévias ficam limitadas a cinco pedidos em aberto e cinco turnos ativos.
+
+Os pedidos Aguardando, Atribuídos e Em Entrega incluem saldos antigos ainda abertos. Entregues Hoje e cancelados hoje usam o dia de Brasília (`America/Sao_Paulo`) e as datas de conclusão e cancelamento, respectivamente. As quantidades confirmadas nas viagens mostram o progresso das entregas parciais. Entregadores em operação são os que têm turno aberto; turnos aguardando conferência aparecem separadamente.
+
+Cada seção exige sua permissão: `orders.read`, `shifts.read` e, para os saldos financeiros e de recipientes, também `customers.payments.read` ou `customers.containers.read`. Seções sem permissão retornam `null` e não são apresentadas como indicadores zerados. Os saldos pendentes incluem pedidos entregues, usando o mesmo cálculo dos extratos existentes.
+
+A Visão Geral organiza o filtro de filial e a data em uma barra própria. Os cards compactos mostram a situação dos pedidos; pagamentos e recipientes pendentes aparecem logo abaixo, antes das listas de pedidos e turnos. Os painéis operacionais ficam alinhados lado a lado no computador e empilhados em telas estreitas. Os atalhos são agrupados ao final, sempre conforme as permissões do usuário.
+
+Atualização pelo botão Atualizar, com horário da consulta visível. Links de situação e pendências abrem Pedidos com os filtros de filial/situação/pendência; turnos e estoque também preservam a filial selecionada. A lista de pedidos permite consultar os detalhes sem sair do painel. Não há movimentação de estoque, recebimento ou alteração de pedido ao abrir a Visão Geral.
+
+## Financeiro
+
+A tela **Financeiro** é um demonstrativo simples de vendas e recebimentos, sem cadastro de despesas. Exige simultaneamente `orders.read` e `customers.payments.read`, no menu, na navegação e na API. O filtro permite uma filial ou todas as filiais autorizadas, incluindo as inativas para consulta histórica. Dados de outras empresas e unidades sem acesso permanecem inacessíveis.
+
+`GET /api/v1/tenants/{tenantId}/finance?from=2026-12-01&to=2026-12-11&unitId=...&view=sales&page=1&pageSize=20` retorna os totais, agregados diários, recebimentos por forma e uma página de registros. `view` aceita `sales`, `receipts` e `receivables`. Sem `unitId`, agrega somente as filiais autorizadas. A página de registros não limita os totais.
+
+- **Vendas do Período:** soma de `DeliveredAmount` das viagens concluídas no período, pela confirmação da entrega no servidor. Inclui entregas parciais, sem contar novamente produtos em uma viagem seguinte. Pedidos aguardando, atribuições retiradas e quantidades ainda não entregues não constituem vendas. O contador mostra pedidos distintos com entrega, mesmo quando há várias viagens.
+- **Recebido no Período:** valores recolhidos na entrega (`PaidAmount`, pela confirmação no servidor) mais recebimentos posteriores na central (`OrderPayments`, por `ReceivedAt`). Pagamentos de vendas antigas pertencem ao período do recebimento. Repetições idempotentes não criam novas entradas. Dinheiro, Pix e cartão mostram valores registrados; não representam conciliação ou liquidação bancária.
+- **Saldo a Receber:** valor efetivamente entregue menos todos os recebimentos confirmados até o fim do período. Inclui vendas anteriores, pagamentos parciais e pedidos com entregas ainda em andamento. O saldo anterior é calculado pelo mesmo critério antes do início do período: saldo anterior + vendas − recebimentos = saldo ao final. O detalhamento lista os pedidos/clientes com saldo positivo nessa data. Ao consultar detalhes de um pedido, a modal mostra sua situação atual.
+
+Datas seguem `America/Sao_Paulo`, com início inclusivo e término exclusivo no começo do dia seguinte. Para hoje, o relatório usa um corte fixo no instante da consulta. Os atalhos Hoje, Esta Semana (segunda-feira até hoje), Este Mês e Este Ano terminam na data atual de Brasília. Períodos personalizados aceitam até 366 dias, sem datas futuras. O gráfico usa dias em períodos de até 31 dias e meses para períodos maiores, preservando os limites selecionados. As agregações e a paginação são feitas no PostgreSQL; nenhum histórico completo é carregado no navegador.
 
 ## Padrão Visual das Páginas
 
@@ -231,11 +258,13 @@ O menu **Clientes** cadastra consumidores da distribuidora, sem criar uma conta 
 
 Cada cliente tem de um a dez endereços, com identificação (casa, trabalho etc.), CEP, rua, número, bairro, cidade, UF, complemento e ponto de referência. Um deles é principal. O componente ViaCEP é compartilhado com as unidades e possui identificadores acessíveis separados para cada endereço. A edição preserva os identificadores dos endereços mantidos; os removidos ficam inativos no banco, em vez de serem excluídos. O cliente também pode ser inativado e reativado sem trocar seu identificador.
 
+O endereço pode ter localização confirmada no mapa com busca Geoapify e ajuste manual. O ponto só é persistido ao salvar o cliente e passa a ser copiado em novos pedidos sem nova consulta externa. Alterar os campos físicos do endereço invalida o ponto; pedidos anteriores conservam o snapshot. Salvar com localização pendente é permitido. Contratos, permissões e detalhes em [Mapa da Operação](mapa-operacao.md#localização-no-cadastro-do-cliente).
+
 Administradores e atendentes recebem `customers.read` e `customers.manage`. Entregadores não recebem o diretório completo; os dados de uma entrega atribuída serão parte do módulo operacional. **Autorizar pagamento posterior** começa desmarcado e exige `customers.credit.manage` com acesso a todas as unidades. O atendente vê a autorização existente, mas não pode concedê-la ou revogá-la, inclusive por chamada direta à API. Uma edição cadastral sem esse campo preserva a autorização. Mudanças incrementam `creditPolicyVersion` e geram auditoria `customer.credit_policy.updated`; outras edições incrementam apenas a versão cadastral. A versão do cadastro protege todas as alterações contra sobrescrita concorrente.
 
 `GET /api/v1/tenants/{tenantId}/customers` recebe `search`, `isActive`, `phoneNumber`, `excludeId`, `page` e `pageSize` e retorna `items`, `total`, `page` e `pageSize`. A busca e os filtros são executados antes da paginação, com limite de cem por página e vinte na central. `GET /customers/{id}` retorna o cadastro e endereços ativos; `POST /customers` cadastra; `PUT /customers/{id}` recebe também `isActive` e `expectedVersion`. Os corpos recebem `name`, `phoneNumber`, `notes`, `allowPayLater` e `addresses`; cada endereço traz `id` quando existente, `label`, `addressDetails`, `isPrimary`, `complement` e `reference`. IDs de endereços de outro cliente/empresa são recusados. Conflitos retornam 409 `customer_version_conflict`, com recarga explícita na modal. A migration `CustomerRegistry` adiciona RLS, FK composta e permissões aos perfis existentes.
 
-Pedidos, extrato, recebimentos, dívida consolidada e cobrança ainda não são implementados por esse cadastro. A autorização de pagamento posterior prepara a regra a ser consultada nos futuros pedidos, sem criar dívidas ou recebimentos.
+O cadastro define a autorização de pagamento posterior. As dívidas efetivas são calculadas pelas entregas confirmadas, e os recebimentos posteriores ficam em **Pagamentos do Cliente**, conforme o [controle de pendências](pedidos.md#pendências-e-recebimentos-na-central--30112026). A listagem mostra os valores a receber e os recipientes a devolver da filial selecionada, com filtros próprios.
 
 O extrato financeiro continua pendente. O [Extrato de Recipientes](recipientes.md) está implementado separadamente, com autorização própria, pendências manuais e devoluções recebidas na base vinculadas ao estoque de vazios. Não cria lançamentos financeiros.
 
@@ -293,6 +322,10 @@ A identificação da operação evita repetição após perda de resposta: o mes
 
 A migration UnitStock adiciona unit_stock_balances e unit_stock_movements, RLS forçado, FKs compostas para filial/produto/vínculo, verificações de saldos/direção e imutabilidade do histórico. Inclui permissões nos perfis existentes; novas empresas recebem as mesmas permissões. Auditoria usa stock.entry, stock.exit e stock.count. Os dados anteriores do catálogo e os cadastros existentes são preservados.
 
-Este módulo controla o estoque físico na base. Cargas e devoluções de veículos, jornadas, reservas, pedidos, transferências na rua e sincronização serão integrados em etapas seguintes. Uma saída manual de base ainda não cria carga ou entrega. Os procedimentos de reconciliação desses fluxos continuam conforme a especificação.
+Este módulo controla o estoque físico na base. Carregamentos, reposições e devoluções de veículos são registrados em **Turnos Operacionais → Carga**, que atualiza a base e o turno atomicamente e impede encerrar com saldo em posse. Uma saída manual de estoque não cria carga nem entrega. A opção **Reposição entre Veículos** movimenta cheios entre turnos da mesma filial e devolve os vazios ao veículo de origem, com histórico nas duas cargas. Consulte `pedidos.md` para o fluxo de entregas parciais, continuação automática e reposição na rua.
 
 Validação do estoque: build Vue, 82 testes de integração e suíte completa de 27 fluxos de navegador aprovados. Após limpar os avisos antigos na troca de operação, os dois fluxos de estoque passaram novamente. Cobertura inclui cheios/vazios, contagem inicial/corretiva, histórico imutável, leitura do atendente, filial isolada, CSRF, RLS/FKs, saldo negativo, limite de armazenamento, versões concorrentes, chamadas simultâneas em conexões distintas e resposta perdida sem duplicar efeitos. Capturas de computador e celular em work/qa. Migration aplicada na base local; RLS, trigger do histórico e permissões dos perfis existentes conferidos. Frontend/API HTTPS 200. Nenhuma quantidade real foi criada pelos testes.
+
+## Mapa da Operação
+
+O menu **Mapa da Operação** reúne destinos de pedidos ativos e últimas posições dos entregadores por filial. As posições chegam por SignalR, com reconexão e contingência por consulta HTTP a cada 10 segundos. Consulte o fluxo de confirmação, permissões e configuração em [Mapa da Operação](mapa-operacao.md).

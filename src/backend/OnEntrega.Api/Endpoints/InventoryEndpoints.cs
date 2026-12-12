@@ -29,7 +29,7 @@ public static class InventoryEndpoints
     {
         var product = await db.Products.AsNoTracking().SingleAsync(p => p.Id == productId, ct);
         var balance = await db.UnitStockBalances.AsNoTracking().SingleOrDefaultAsync(b => b.UnitId == unitId && b.ProductId == productId, ct);
-        return new(product.Id, product.Code, product.Name, product.IsActive, balance?.FullQuantity ?? 0, balance?.EmptyQuantity ?? 0, balance?.Version ?? 0);
+        return new(product.Id, product.Code, product.Name, product.IsActive, balance?.FullQuantity ?? 0, balance?.EmptyQuantity ?? 0, balance?.Version ?? 0, product.Kind);
     }
     private static async Task<IResult> GetBalance(Guid unitId, Guid productId, AppDbContext db, TenantContext ctx, CancellationToken ct) =>
         !await AccessibleUnit(unitId, db, ctx, ct) || !await db.Products.AnyAsync(p => p.Id == productId, ct)
@@ -48,14 +48,14 @@ public static class InventoryEndpoints
             orderby product.Name, product.Id
             select new { Product = product, Balance = balance }).ToArrayAsync(ct);
         return Results.Ok(new StockBalancePage(rows.Select(r => new StockBalanceResponse(r.Product.Id, r.Product.Code, r.Product.Name, r.Product.IsActive,
-            r.Balance?.FullQuantity ?? 0, r.Balance?.EmptyQuantity ?? 0, r.Balance?.Version ?? 0)).ToArray(), total, number, size));
+            r.Balance?.FullQuantity ?? 0, r.Balance?.EmptyQuantity ?? 0, r.Balance?.Version ?? 0, r.Product.Kind)).ToArray(), total, number, size));
     }
     private static async Task<StockMovementResponse> Response(UnitStockMovement m, AppDbContext db, CancellationToken ct)
     {
-        var productName = await db.Products.Where(p => p.Id == m.ProductId).Select(p => p.Name).SingleAsync(ct);
+        var product = await db.Products.SingleAsync(p => p.Id == m.ProductId, ct);
         var actor = await (from member in db.Memberships join user in db.Users on member.UserId equals user.Id
             where member.Id == m.ActorMembershipId select member.DisplayName ?? user.Name ?? user.UserName!).SingleAsync(ct);
-        return new(m.Id, m.UnitId, m.ProductId, productName, m.Kind, m.FullDelta, m.EmptyDelta, m.FullAfter, m.EmptyAfter, m.Reason, actor, m.OccurredAt);
+        return new(m.Id, m.UnitId, m.ProductId, product.Name, m.Kind, m.FullDelta, m.EmptyDelta, m.FullAfter, m.EmptyAfter, m.Reason, actor, m.OccurredAt, product.Kind);
     }
     private static async Task<IResult> ListMovements(Guid unitId, Guid? productId, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
@@ -71,9 +71,9 @@ public static class InventoryEndpoints
             join member in db.Memberships on movement.ActorMembershipId equals member.Id
             join user in db.Users on member.UserId equals user.Id
             orderby movement.OccurredAt descending, movement.Id descending
-            select new { Movement = movement, ProductName = product.Name, ActorName = member.DisplayName ?? user.Name ?? user.UserName! }).ToArrayAsync(ct);
+            select new { Movement = movement, ProductName = product.Name, ProductKind = product.Kind, ActorName = member.DisplayName ?? user.Name ?? user.UserName! }).ToArrayAsync(ct);
         return Results.Ok(new StockMovementPage(rows.Select(r => new StockMovementResponse(r.Movement.Id, r.Movement.UnitId, r.Movement.ProductId, r.ProductName,
-            r.Movement.Kind, r.Movement.FullDelta, r.Movement.EmptyDelta, r.Movement.FullAfter, r.Movement.EmptyAfter, r.Movement.Reason, r.ActorName, r.Movement.OccurredAt)).ToArray(), total, number, size));
+            r.Movement.Kind, r.Movement.FullDelta, r.Movement.EmptyDelta, r.Movement.FullAfter, r.Movement.EmptyAfter, r.Movement.Reason, r.ActorName, r.Movement.OccurredAt, r.ProductKind)).ToArray(), total, number, size));
     }
     private static async Task<IResult> CreateMovement(CreateStockMovementRequest request, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
@@ -84,7 +84,9 @@ public static class InventoryEndpoints
         if (!ctx.CanAccessUnit(request.UnitId)) return Results.NotFound();
         // The unit row also serializes first writes, when the product has no balance row yet.
         var unit = await db.Units.FromSqlInterpolated($"SELECT * FROM units WHERE id = {request.UnitId} FOR UPDATE").SingleOrDefaultAsync(ct);
-        if (unit is null || !await db.Products.AnyAsync(p => p.Id == request.ProductId, ct)) return Results.NotFound();
+        var product = await db.Products.SingleOrDefaultAsync(p => p.Id == request.ProductId, ct);
+        if (unit is null || product is null) return Results.NotFound();
+        if (product.Kind == "standard" && request.EmptyQuantity != 0) return Results.Problem(statusCode: 400, title: "Produtos comuns não possuem recipientes vazios.");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request))));
         var previous = await db.UnitStockMovements.AsNoTracking().SingleOrDefaultAsync(m => m.Id == request.OperationId, ct);
         if (previous is not null)

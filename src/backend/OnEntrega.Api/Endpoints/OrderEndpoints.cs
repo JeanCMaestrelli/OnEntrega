@@ -19,6 +19,8 @@ public static class OrderEndpoints
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static void MapOrderEndpoints(this RouteGroupBuilder tenant)
     {
+        tenant.MapOrderAssignmentEndpoints();
+        tenant.MapDeliveryEndpoints();
         tenant.MapGet("/orders", List).AddEndpointFilter(new PermissionFilter(Permissions.OrdersRead));
         tenant.MapGet("/orders/{orderId:guid}", Get).AddEndpointFilter(new PermissionFilter(Permissions.OrdersRead));
         tenant.MapGet("/orders/{orderId:guid}/events", Events).AddEndpointFilter(new PermissionFilter(Permissions.OrdersRead));
@@ -37,23 +39,91 @@ public static class OrderEndpoints
     private static async Task<bool> UnitAccess(Guid id, AppDbContext db, TenantContext ctx, CancellationToken ct) =>
         ctx.CanAccessUnit(id) && await db.Units.AnyAsync(u => u.Id == id, ct);
     private static IQueryable<Order> Visible(AppDbContext db, TenantContext ctx) => db.Orders.Where(o => ctx.AllUnits || ctx.UnitIds.Contains(o.UnitId));
-    private static OrderResponse Response(Order o) => new(o.Id, o.Number, o.UnitId, o.CustomerId, o.CustomerName, o.CustomerPhoneNumber,
+    private static OrderItemResponse ItemResponse(OrderItem i, int? quantity = null, int? deferred = null)
+    {
+        var q = quantity ?? i.Quantity; var d = deferred ?? i.DeferredContainerQuantity;
+        return new(i.Id, i.ProductId, i.ProductName, i.ProductCode, i.ProductVersion, i.Mode, q, d,
+            i.Mode == "exchange" ? q - d : 0, i.UnitPrice, i.UnitPrice * q,
+            i.Mode == "exchange" ? $"Entregar {q} cheio(s); recolher {q - d} vazio(s); {d} para devolução posterior."
+                : i.Mode == "unit" ? $"Entregar {q} unidade(s)."
+                : i.Mode == "full_container" ? $"Entregar {q} cheio(s), sem recolher recipiente."
+                : $"Entregar {q} vazio(s), sem recolher outro recipiente.");
+    }
+    private static OrderDeliveryProgressResponse Progress(Order order, IReadOnlyDictionary<Guid, long> delivered)
+    {
+        var remaining = order.Items.OrderBy(i => i.Position).Select(i => new OrderDeliveryPendingItemResponse(i.Id, i.ProductId, i.ProductName, i.Mode,
+            i.Quantity - (int)delivered.GetValueOrDefault(i.Id))).Where(i => i.Quantity > 0).ToArray();
+        return new(order.Items.Sum(i => (long)i.Quantity), delivered.Values.Sum(), remaining);
+    }
+
+    internal static async Task<Dictionary<Guid, OrderDeliveryProgressResponse>> DeliveryProgress(AppDbContext db, Order[] orders, CancellationToken ct)
+    {
+        var ids = orders.Select(o => o.Id).ToArray();
+        // Aggregate all confirmed trips before pagination, without exposing other drivers' trips.
+        var delivered = await db.OrderDispatchItems.AsNoTracking().Where(i => ids.Contains(i.OrderId) && i.DeliveredQuantity.HasValue)
+            .GroupBy(i => new { i.OrderId, i.OrderItemId })
+            .Select(g => new { g.Key.OrderId, g.Key.OrderItemId, Quantity = g.Sum(i => (long)i.DeliveredQuantity!.Value) }).ToArrayAsync(ct);
+        return orders.ToDictionary(o => o.Id, o => Progress(o, delivered.Where(i => i.OrderId == o.Id).ToDictionary(i => i.OrderItemId, i => i.Quantity)));
+    }
+
+    internal static OrderResponse Response(Order o, IReadOnlyDictionary<Guid, OrderCargoPendingResponse[]>? pending = null, OrderDispatch[]? dispatches = null,
+        OrderDeliveryProgressResponse? deliveryProgress = null)
+    {
+        var active = (dispatches ?? o.Dispatches.ToArray()).Where(d => d.Status != "withdrawn").OrderBy(d => d.Number).ToArray();
+        var deliveries = active.Select(d => new OrderDispatchResponse(d.Id, d.Number,
+            new(d.ShiftId, d.DriverName, d.VehicleName, d.VehiclePlate, d.AssignedAt, pending?.GetValueOrDefault(d.Id) ?? []),
+            d.Items.OrderBy(i => i.Position).Select(i => ItemResponse(new OrderItem { Id = i.OrderItemId, ProductId = i.ProductId,
+                ProductName = i.ProductName, ProductCode = i.ProductCode, ProductVersion = i.ProductVersion, Mode = i.Mode,
+                Quantity = i.Quantity, DeferredContainerQuantity = i.DeferredContainerQuantity, UnitPrice = i.UnitPrice })).ToArray(),
+            d.Status, d.Version, d.StartedAt, d.DeliveredAt, d.DeliveredAmount, d.PaidAmount, d.PaymentMethod,
+            d.Status == "delivered" ? d.Items.Select(i => new DeliveryItemRequest(i.OrderItemId, i.DeliveredQuantity!.Value, i.CollectedQuantity!.Value)).ToArray() : null)).ToArray();
+        var shortages = deliveries.SelectMany(d => d.Assignment.PendingCargo ?? []).GroupBy(p => p.ProductId)
+            // Physical cargo belongs to a shift and must not be summed across trips.
+            .Select(g => new OrderCargoPendingResponse(g.Key, g.First().ProductName, g.Sum(p => p.MissingFull), g.Sum(p => p.MissingEmpty),
+                deliveries.Length == 1 ? g.First().InPossessionFull : null, deliveries.Length == 1 ? g.First().InPossessionEmpty : null, g.First().ProductKind)).ToArray();
+        var unassigned = o.Items.OrderBy(i => i.Position).Select(i => new OrderUnassignedItemResponse(i.Id, i.ProductId, i.ProductName, i.Mode,
+            i.Quantity - (int)active.SelectMany(d => d.Items).Where(d => d.OrderItemId == i.Id).Sum(d => (long)(d.DeliveredQuantity ?? d.Quantity)))).Where(i => i.Quantity > 0).ToArray();
+        return new(o.Id, o.Number, o.UnitId, o.CustomerId, o.CustomerName, o.CustomerPhoneNumber,
         o.CustomerAddressId, new(o.Address.Label, new(o.Address.PostalCode, o.Address.Street, o.Address.Number, o.Address.Neighborhood, o.Address.City, o.Address.State), o.Address.Complement, o.Address.Reference),
         o.Source, o.PaymentTiming, o.PaymentMethod, o.AllowPayLaterSnapshot, o.CreditPolicyVersion, o.AllowContainerReturnLaterSnapshot, o.ContainerPolicyVersion,
         o.Notes, o.Status, o.Total, o.Version, o.CreatedAt, o.UpdatedAt, o.CancelledAt, o.CancellationReason,
-        o.Items.OrderBy(i => i.Position).Select(i => new OrderItemResponse(i.Id, i.ProductId, i.ProductName, i.ProductCode, i.ProductVersion, i.Mode, i.Quantity,
-            i.DeferredContainerQuantity, i.Mode == "exchange" ? i.Quantity - i.DeferredContainerQuantity : 0, i.UnitPrice, i.LineTotal,
-            i.Mode == "exchange" ? $"Entregar {i.Quantity} cheio(s); recolher {i.Quantity - i.DeferredContainerQuantity} vazio(s); {i.DeferredContainerQuantity} para devolução posterior."
-            : i.Mode == "full_container" ? $"Entregar {i.Quantity} cheio(s), sem recolher recipiente."
-            : $"Entregar {i.Quantity} vazio(s), sem recolher outro recipiente.")).ToArray());
+        o.Items.OrderBy(i => i.Position).Select(i => ItemResponse(i)).ToArray(),
+        deliveries.FirstOrDefault()?.Assignment is { } first ? first with { PendingCargo = shortages } : null,
+        deliveries, unassigned, DeliveredAmount: active.Sum(d => d.DeliveredAmount), PaidAmount: active.Sum(d => d.PaidAmount),
+        DeliveryProgress: deliveryProgress ?? Progress(o, active.Where(d => d.Status == "delivered").SelectMany(d => d.Items)
+            .GroupBy(i => i.OrderItemId).ToDictionary(g => g.Key, g => g.Sum(i => (long)(i.DeliveredQuantity ?? 0)))) ,
+        Destination: o.DestinationLatitude.HasValue ? new(o.DestinationLatitude.Value, o.DestinationLongitude!.Value,
+            o.DestinationProvider!, o.DestinationConfirmedAt!.Value, o.DestinationVersion) : null);
+    }
 
-    private static async Task<IResult> List(Guid unitId, string? status, string? search, Guid? customerId, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
+    internal static async Task<OrderResponse> CurrentResponse(Order order, AppDbContext db, CancellationToken ct)
+    {
+        if (db.Entry(order).State == EntityState.Added) return Response(order) with { Obligations = new(0, 0, 0, 0, 0) };
+        var obligations = (await OrderObligations.Query(db).SingleAsync(o => o.OrderId == order.Id, ct)).Response();
+        var dispatches = await db.OrderDispatches.AsNoTracking().Where(d => d.OrderId == order.Id && d.Status != "withdrawn").Include(d => d.Items).ToArrayAsync(ct);
+        var pending = await OrderCargoAvailability.Pending(db, [order.Id], ct);
+        var received = await DeliveryContainerReturns.Received(db, dispatches.Select(d => d.Id).ToArray(), ct);
+        var response = Response(order, pending, dispatches);
+        return response with { Obligations = obligations,
+            Dispatches = response.Dispatches!.Select(d => d with { ContainerReturns = received.GetValueOrDefault(d.Id) ?? [] }).ToArray() };
+    }
+
+    private static async Task<IResult> List(Guid unitId, string? status, string? search, string? obligation, Guid? customerId, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         if (!await UnitAccess(unitId, db, ctx, ct)) return Results.NotFound();
         var number = page ?? 1; var size = pageSize ?? 20;
-        if (!ValidPage(number, size) || status is not (null or "all" or "pending" or "cancelled")) return Results.BadRequest();
+        if (!ValidPage(number, size) || status is not (null or "all" or "pending" or "assigned" or "in_delivery" or "delivered" or "cancelled")) return Results.BadRequest();
+        if (obligation is not (null or "all" or "payment" or "containers" or "any")) return Results.BadRequest();
+        var balances = OrderObligations.Query(db).Where(o => o.UnitId == unitId);
+        var summary = await OrderObligations.Summary(balances, ct);
         var query = db.Orders.AsNoTracking().Where(o => o.UnitId == unitId);
-        if (status is "pending" or "cancelled") query = query.Where(o => o.Status == status);
+        if (obligation is "payment" or "containers" or "any")
+        {
+            var matching = balances.Where(o => obligation == "payment" ? o.PendingPayment > 0
+                : obligation == "containers" ? o.PendingContainers > 0 : o.PendingPayment > 0 || o.PendingContainers > 0).Select(o => o.OrderId);
+            query = query.Where(o => matching.Contains(o.Id));
+        }
+        if (status is "pending" or "assigned" or "in_delivery" or "delivered" or "cancelled") query = query.Where(o => o.Status == status);
         if (customerId.HasValue) query = query.Where(o => o.CustomerId == customerId.Value);
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -63,15 +133,24 @@ public static class OrderEndpoints
             query = query.Where(o => o.Number == orderNumber || (!explicitNumber && (o.CustomerName.Contains(term) || (digits.Length > 0 && o.CustomerPhoneNumber.Contains(digits)))));
         }
         var total = await query.CountAsync(ct);
-        var items = await query.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id).Skip((number - 1) * size).Take(size)
-            .Select(o => new OrderSummary(o.Id, o.Number, o.CustomerName, o.CustomerPhoneNumber, o.Address.Street + ", " + o.Address.Number + " — " + o.Address.City + "/" + o.Address.State,
-                o.Status, o.Total, o.PaymentTiming, o.CreatedAt, o.Version)).ToArrayAsync(ct);
-        return Results.Ok(new OrderPage(items, total, number, size));
+        var rows = await query.OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id).Skip((number - 1) * size).Take(size)
+            .Include(o => o.Items).Include(o => o.Dispatches.Where(d => d.Status != "withdrawn")).ThenInclude(d => d.Items).AsSplitQuery().ToArrayAsync(ct);
+        var pending = await OrderCargoAvailability.Pending(db, rows.Where(o => o.AssignedShiftId.HasValue).Select(o => o.Id).ToArray(), ct);
+        var ids = rows.Select(o => o.Id).ToArray();
+        var currentBalances = await balances.Where(o => ids.Contains(o.OrderId)).ToDictionaryAsync(o => o.OrderId, ct);
+        var items = rows.Select(o => {
+            var response = Response(o, pending);
+            return new OrderSummary(o.Id, o.Number, o.CustomerName, o.CustomerPhoneNumber, o.Address.Street + ", " + o.Address.Number + " — " + o.Address.City + "/" + o.Address.State,
+                o.Status, o.Total, o.PaymentTiming, o.CreatedAt, o.Version, response.Assignment,
+                response.Dispatches!.Select(d => new OrderDispatchSummaryResponse(d.Id, d.Number, d.Assignment, d.Status)).ToArray(), response.UnassignedItems!.Sum(i => (long)i.Quantity), response.DeliveryProgress,
+                o.CustomerId, currentBalances[o.Id].Response());
+        }).ToArray();
+        return Results.Ok(new OrderPage(items, total, number, size, summary));
     }
     private static async Task<IResult> Get(Guid orderId, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         var order = await Visible(db, ctx).AsNoTracking().Include(o => o.Items).SingleOrDefaultAsync(o => o.Id == orderId, ct);
-        return order is null ? Results.NotFound() : Results.Ok(Response(order));
+        return order is null ? Results.NotFound() : Results.Ok(await CurrentResponse(order, db, ct));
     }
     private static async Task<IResult> Events(Guid orderId, int? page, int? pageSize, bool? summaryOnly, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
@@ -83,13 +162,13 @@ public static class OrderEndpoints
         if (summaryOnly == true)
         {
             var summaries = await query.OrderByDescending(e => e.Version).Skip((number - 1) * size).Take(size)
-                .Select(e => new OrderEventSummaryResponse(e.Id, e.Kind, e.Version, e.ActorName, e.OccurredAt)).ToArrayAsync(ct);
+                .Select(e => new OrderEventSummaryResponse(e.Id, e.Kind, e.Version, e.ActorName, e.OccurredAt, e.Reason)).ToArrayAsync(ct);
             return Results.Ok(new OrderEventSummaryPage(summaries, total, number, size));
         }
         var events = await query.OrderByDescending(e => e.Version).Skip((number - 1) * size).Take(size).ToArrayAsync(ct);
-        return Results.Ok(new OrderEventPage(events.Select(e => new OrderEventResponse(e.Id, e.Kind, e.Version, e.ActorName, e.OccurredAt, JsonSerializer.Deserialize<OrderResponse>(e.SnapshotJson, Json)!)).ToArray(), total, number, size));
+        return Results.Ok(new OrderEventPage(events.Select(e => new OrderEventResponse(e.Id, e.Kind, e.Version, e.ActorName, e.OccurredAt, JsonSerializer.Deserialize<OrderResponse>(e.SnapshotJson, Json)!, e.Reason)).ToArray(), total, number, size));
     }
-    private static async Task<IResult?> Replay(Guid operationId, Guid orderId, string hash, AppDbContext db, CancellationToken ct)
+    internal static async Task<IResult?> Replay(Guid operationId, Guid orderId, string hash, AppDbContext db, CancellationToken ct)
     {
         var previous = await db.OrderEvents.AsNoTracking().SingleOrDefaultAsync(e => e.Id == operationId, ct);
         if (previous is null) return null;
@@ -114,6 +193,8 @@ public static class OrderEndpoints
             CustomerName = customer.Name, CustomerPhoneNumber = customer.PhoneNumber, Source = d.Source, PaymentTiming = d.PaymentTiming, PaymentMethod = d.PaymentMethod,
             Notes = d.Notes, AllowPayLaterSnapshot = customer.AllowPayLater, CreditPolicyVersion = customer.CreditPolicyVersion,
             AllowContainerReturnLaterSnapshot = customer.AllowContainerReturnLater, ContainerPolicyVersion = customer.ContainerPolicyVersion,
+            DestinationLatitude = address.Latitude, DestinationLongitude = address.Longitude, DestinationProvider = address.LocationProvider,
+            DestinationConfirmedAt = address.LocationConfirmedAt, DestinationVersion = address.Latitude.HasValue ? 1 : 0,
             Address = new() { Label = address.Label, PostalCode = address.PostalCode, Street = address.Street, Number = address.Number, Neighborhood = address.Neighborhood,
                 City = address.City, State = address.State, Complement = address.Complement, Reference = address.Reference } };
         // Stable lock order protects the prices/versions being agreed and avoids deadlocks between multi-item orders.
@@ -127,7 +208,8 @@ public static class OrderEndpoints
         {
             var product = products[item.ProductId];
             if (!product.IsActive || product.Version != item.ExpectedProductVersion) return (null, Conflict("order_catalog_changed"));
-            var price = item.Mode switch { "exchange" => product.ExchangePrice, "full_container" => product.FullContainerPrice, _ => product.EmptyContainerPrice };
+            if ((product.Kind == "standard") != (item.Mode == "unit")) return (null, Conflict("order_product_mode_invalid"));
+            var price = item.Mode switch { "unit" => product.UnitPrice, "exchange" => product.ExchangePrice, "full_container" => product.FullContainerPrice, _ => product.EmptyContainerPrice };
             if (!price.HasValue) return (null, Conflict("order_catalog_changed"));
             var line = new OrderItem { TenantId = order.TenantId, OrderId = order.Id, Position = position, ProductId = product.Id, ProductName = product.Name,
                 ProductCode = product.Code, ProductVersion = product.Version, Mode = item.Mode, Quantity = item.Quantity, DeferredContainerQuantity = item.DeferredContainerQuantity,
@@ -138,14 +220,21 @@ public static class OrderEndpoints
         order.CreatedAt = order.UpdatedAt = Now();
         return (order, null);
     }
-    private static async Task<IResult?> Save(Order order, Guid operationId, string kind, string hash, AppDbContext db, TenantContext ctx, CancellationToken ct)
+    internal static async Task<IResult?> Save(Order order, Guid operationId, string kind, string hash, AppDbContext db, TenantContext ctx, CancellationToken ct, string? reason = null)
     {
         var actor = await (from m in db.Memberships join user in db.Users on m.UserId equals user.Id where m.Id == ctx.MembershipId
             select m.DisplayName ?? user.Name ?? user.UserName!).SingleAsync(ct);
-        db.OrderEvents.Add(new OrderEvent { TenantId = order.TenantId, Id = operationId, OrderId = order.Id, Kind = kind, Version = order.Version,
-            ActorMembershipId = ctx.MembershipId!.Value, ActorName = actor, RequestHash = hash, SnapshotJson = JsonSerializer.Serialize(Response(order), Json), OccurredAt = order.UpdatedAt });
-        db.AuditEvents.Add(new AuditEvent { TenantId = order.TenantId, ActorUserId = ctx.UserId!.Value, EntityId = order.Id, Action = "order." + kind });
-        try { await db.SaveChangesAsync(ct); return null; }
+        try
+        {
+            // Persist the assignment within the request transaction before calculating the historical allocation.
+            // A failure in either step rolls back order, shift, event and audit together.
+            if (order.AssignedShiftId.HasValue) await db.SaveChangesAsync(ct);
+            var snapshot = await CurrentResponse(order, db, ct);
+            db.OrderEvents.Add(new OrderEvent { TenantId = order.TenantId, Id = operationId, OrderId = order.Id, Kind = kind, Version = order.Version, Reason = reason,
+                ActorMembershipId = ctx.MembershipId!.Value, ActorName = actor, RequestHash = hash, SnapshotJson = JsonSerializer.Serialize(snapshot, Json), OccurredAt = order.UpdatedAt });
+            db.AuditEvents.Add(new AuditEvent { TenantId = order.TenantId, ActorUserId = ctx.UserId!.Value, EntityId = order.Id, Action = "order." + kind });
+            await db.SaveChangesAsync(ct); return null;
+        }
         catch (DbUpdateConcurrencyException) { return Conflict("order_version_conflict"); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) { return Conflict("order_operation_conflict"); }
     }
@@ -187,6 +276,16 @@ public static class OrderEndpoints
         if (request.Details.UnitId != order.UnitId) return Results.Problem(statusCode: 400, title: "A filial de origem do pedido não pode ser alterada.");
         var prepared = await Prepare(orderId, request.Details, db, ctx, ct); if (prepared.Error is not null) return prepared.Error;
         var replacement = prepared.Value!; replacement.Number = order.Number; replacement.CreatedAt = order.CreatedAt; replacement.Version = order.Version + 1;
+        // A confirmed point belongs to the address snapshot, never to a later edited address.
+        var sameAddress = order.CustomerId == replacement.CustomerId && order.CustomerAddressId == replacement.CustomerAddressId
+            && (order.Address.PostalCode, order.Address.Street, order.Address.Number, order.Address.Neighborhood, order.Address.City, order.Address.State)
+                == (replacement.Address.PostalCode, replacement.Address.Street, replacement.Address.Number, replacement.Address.Neighborhood, replacement.Address.City, replacement.Address.State);
+        replacement.DestinationVersion = order.DestinationVersion + (sameAddress ? 0 : 1);
+        if (sameAddress)
+        {
+            replacement.DestinationLatitude = order.DestinationLatitude; replacement.DestinationLongitude = order.DestinationLongitude;
+            replacement.DestinationProvider = order.DestinationProvider; replacement.DestinationConfirmedAt = order.DestinationConfirmedAt;
+        }
         db.Entry(order).CurrentValues.SetValues(replacement); db.Entry(order.Address).CurrentValues.SetValues(replacement.Address);
         db.OrderItems.RemoveRange(order.Items); order.Items.Clear(); order.Items.AddRange(replacement.Items); db.OrderItems.AddRange(replacement.Items);
         if (await Save(order, request.OperationId, "updated", hash, db, ctx, ct) is { } error) return error;

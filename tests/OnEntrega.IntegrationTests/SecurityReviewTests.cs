@@ -1,13 +1,33 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OnEntrega.Contracts.V1;
 using OnEntrega.Infrastructure.Persistence;
+using OnEntrega.Infrastructure.Authentication;
 
 namespace OnEntrega.IntegrationTests;
 
 public sealed class SecurityReviewTests(AccessFixture fixture) : IClassFixture<AccessFixture>
 {
+    [Fact]
+    public async Task Changing_password_immediately_invalidates_previous_bearer_and_cookie_sessions()
+    {
+        var person = await fixture.NewUserAsync(); using var bearer = person.Client;
+        using var scope = fixture.Factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var identity = (await users.FindByIdAsync(person.Id.ToString()))!;
+        using var cookie = await fixture.LoginAsync(identity.Email!, cookies: true);
+        Assert.Equal(HttpStatusCode.OK, (await bearer.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await cookie.GetAsync("/api/v1/me")).StatusCode);
+        var changed = await bearer.PostAsJsonAsync("/api/v1/auth/manage/info", new {
+            oldPassword = "Test-Only-Strong-Password-2026!", newPassword = "Changed-Only-For-Test-2026!" });
+        changed.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await bearer.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await cookie.GetAsync("/api/v1/me")).StatusCode);
+    }
+
     private string A => $"/api/v1/tenants/{fixture.CompanyA.Id}";
     private string B => $"/api/v1/tenants/{fixture.CompanyB.Id}";
     private string RuntimeRole => new NpgsqlConnectionStringBuilder(fixture.RuntimeConnection).Username!;

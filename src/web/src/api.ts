@@ -21,6 +21,11 @@ export async function refreshCsrf(): Promise<void> {
   csrf = (await response.json()).token
 }
 
+export async function csrfHeaders(): Promise<Record<string, string>> {
+  await refreshCsrf()
+  return { 'X-CSRF-TOKEN': csrf! }
+}
+
 interface Options { method?: string; body?: unknown; signal?: AbortSignal; quiet401?: boolean }
 export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const method = options.method ?? 'GET'
@@ -44,6 +49,18 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     const code = problem.code as string | undefined
     let message = problem.message ?? ''
     if (code === 'shift_version_conflict') message = 'Este turno foi alterado. Atualize a lista e confira os dados antes de continuar.'
+    else if (code === 'shift_cargo_pending') message = 'Há carga em posse do entregador. Registre a devolução de todos os produtos e recipientes antes de encerrar o turno.'
+    else if (code === 'shift_orders_pending') message = 'Há pedidos atribuídos a este turno. Resolva as atribuições antes de encerrar.'
+    else if (code === 'assignment_shift_unavailable') message = 'O turno ou o acesso do entregador mudou. Atualize os entregadores disponíveis antes de atribuir.'
+    else if (code === 'assignment_quantities_invalid') message = 'Confira as quantidades desta viagem. Elas não podem ultrapassar os itens que faltam distribuir.'
+    else if (code === 'order_fully_assigned') message = 'Todos os itens já estão distribuídos. Retire a atribuição de uma viagem antes de redistribuir suas quantidades.'
+    else if (code === 'order_not_assigned') message = 'Este pedido não está mais atribuído. Atualize os pedidos antes de continuar.'
+    else if (code === 'cargo_reserved') message = 'Essa quantidade está reservada para outras entregas. Confira as atribuições antes de devolver ou transferir a carga.'
+    else if (code === 'cargo_version_conflict') message = 'A carga ou o estoque mudou. Carregue os saldos atuais e confira o histórico antes de continuar.'
+    else if (code === 'cargo_operation_conflict') message = 'Esta operação já foi utilizada. Confira o histórico antes de registrar uma nova transferência.'
+    else if (code === 'cargo_shift_unavailable') message = 'Confira os turnos e os acessos. O destinatário da reposição precisa estar com turno aberto; turnos encerrados não podem ser movimentados.'
+    else if (code === 'cargo_registration_inactive') message = 'A filial ou o produto está inativo. Somente devoluções à base são permitidas.'
+    else if (code === 'cargo_insufficient') message = 'Saldo insuficiente na origem. Confira os cheios e vazios da filial e da carga.'
     else if (code === 'shift_close_not_requested') message = 'Solicite o fechamento do turno antes de confirmar a conferência.'
     else if (code === 'vehicle_active_shift') message = 'Encerre e confira o turno ativo antes de transferir ou desativar este veículo.'
     else if (code === 'version_conflict') message = 'Esta unidade foi alterada por outra pessoa. Atualize os dados antes de salvar novamente.'
@@ -55,10 +72,14 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     else if (code === 'order_operation_conflict') message = 'Esta operação já foi registrada com outros dados. Consulte os pedidos e o histórico antes de iniciar outra operação.'
     else if (code === 'order_not_pending') message = 'Este pedido não está na situação Aguardando e não pode ser alterado ou cancelado por esta ação.'
     else if (code === 'order_catalog_changed') message = 'O catálogo foi alterado. Atualize os produtos e confira os preços antes de salvar.'
+    else if (code === 'order_product_mode_invalid') message = 'A modalidade não corresponde ao tipo do produto. Atualize os produtos antes de salvar.'
     else if (code === 'order_customer_inactive') message = 'O cliente está inativo. Selecione um cliente ativo antes de salvar.'
     else if (code === 'order_unit_inactive') message = 'Esta filial está inativa e não pode receber novos pedidos ou edições.'
     else if (code === 'order_credit_not_authorized') message = 'O cliente não está autorizado para pagamento posterior.'
     else if (code === 'order_containers_not_authorized') message = 'O cliente não está autorizado para devolução posterior de recipiente.'
+    else if (code === 'payment_balance_conflict') message = 'O saldo deste pedido foi alterado. Volte ao extrato e confira os recebimentos antes de continuar.'
+    else if (code === 'payment_operation_conflict') message = 'Este lançamento já foi utilizado. Confira o histórico de recebimentos antes de continuar.'
+    else if (code === 'payment_exceeds_pending') message = 'O valor recebido excede o saldo pendente deste pedido.'
     else if (code === 'container_version_conflict') message = 'Esta pendência recebeu outra devolução. Volte ao extrato e confira o saldo atual.'
     else if (code === 'container_operation_conflict') message = 'Esta identificação de operação já foi utilizada. Volte ao extrato e confira o histórico antes de continuar.'
     else if (code === 'container_not_authorized') message = 'O cliente precisa estar ativo e autorizado para devolução posterior de recipiente.'
@@ -67,7 +88,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     else if (code === 'product_code_exists') message = 'Este código já pertence a um produto desta empresa, inclusive se estiver inativo.'
     else if (code === 'stock_version_conflict') message = 'O estoque foi movimentado por outra pessoa. Carregue o saldo atual antes de registrar novamente.'
     else if (code === 'stock_operation_conflict') message = 'Esta operação já foi registrada com outros dados. Carregue o saldo atual e confira o histórico antes de continuar.'
-    else if (code === 'stock_insufficient') message = 'Saldo insuficiente na filial. A saída não pode deixar cheios ou vazios com quantidade negativa.'
+    else if (code === 'stock_insufficient') message = 'Saldo insuficiente na filial. A saída não pode deixar quantidades negativas.'
     else if (code === 'stock_unit_inactive') message = 'Esta filial está inativa. Reative-a antes de registrar movimentações.'
     else if (code === 'vehicle_plate_exists') message = 'Esta placa já está cadastrada nesta empresa, inclusive em veículos inativos. Edite o cadastro existente.'
     else if (code === 'membership_exists') message = 'Este acesso já está vinculado à empresa, inclusive se estiver revogado.'

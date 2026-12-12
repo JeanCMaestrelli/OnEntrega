@@ -18,6 +18,7 @@ export const router = createRouter({
     ] },
     { path: '/empresa/:tenantId', component: Shell, children: [
       { path: '', component: () => import('./views/OverviewView.vue'), meta: { pageTitle: 'Visão Geral' } },
+      { path: 'financeiro', component: () => import('./views/FinanceView.vue'), meta: { permissions: ['orders.read', 'customers.payments.read'], pageTitle: 'Financeiro' } },
       { path: 'unidades', component: () => import('./views/UnitsView.vue'), meta: { permission: 'units.read', pageTitle: 'Unidades' } },
       { path: 'equipe', component: () => import('./views/TeamView.vue'), meta: { permission: 'members.read', pageTitle: 'Equipe e Acessos' } },
       { path: 'veiculos', component: () => import('./views/VehiclesView.vue'), meta: { permission: 'vehicles.read', pageTitle: 'Veículos' } },
@@ -26,6 +27,7 @@ export const router = createRouter({
       { path: 'produtos', component: () => import('./views/CatalogView.vue'), meta: { permission: 'catalog.read', pageTitle: 'Produtos' } },
       { path: 'estoque', component: () => import('./views/InventoryView.vue'), meta: { permission: 'inventory.read', pageTitle: 'Estoque por Filial' } },
       { path: 'pedidos', component: () => import('./views/OrdersView.vue'), meta: { permission: 'orders.read', pageTitle: 'Pedidos' } },
+      { path: 'mapa', component: () => import('./views/OperationMapView.vue'), meta: { permission: 'orders.read', pageTitle: 'Mapa da Operação', workspaceLayout: 'map' } },
     ] },
     { path: '/', redirect: () => defaultRoute() },
     { path: '/:pathMatch(.*)*', component: () => import('./views/NotFoundView.vue'), meta: { public: true } },
@@ -48,6 +50,8 @@ router.beforeEach(async to => {
     try {
       await selectTenant(tenantId)
       if (to.meta.permission && !session.context?.permissions.includes(to.meta.permission as string))
+        return `/empresa/${tenantId}`
+      if (Array.isArray(to.meta.permissions) && !to.meta.permissions.every(p => session.context?.permissions.includes(p)))
         return `/empresa/${tenantId}`
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return '/entrar'
