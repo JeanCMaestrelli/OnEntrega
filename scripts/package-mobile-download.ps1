@@ -59,7 +59,7 @@ foreach ($taskFile in $taskInlineFiles.GetEnumerator()) {
     $taskEncoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $taskOutput $taskFile.Key)))
     $taskInlineDocker += "RUN echo '$taskEncoded' | base64 -d > $($taskFile.Value)`n"
 }
-$taskInlineDocker += "ADD --checksum=sha256:$taskHash https://github.com/JeanCMaestrelli/OnEntrega/releases/download/android-v$taskVersion-$taskBuild/$taskApkName /usr/share/nginx/html/$taskApkName`nUSER 101`nEXPOSE 8080`n"
+$taskInlineDocker += "ADD --checksum=sha256:$taskHash https://github.com/JeanCMaestrelli/OnEntrega/releases/download/android-v$taskVersion-$taskBuild/$taskApkName /usr/share/nginx/html/$taskApkName`nRUN chmod 0644 /usr/share/nginx/html/$taskApkName`nUSER 101`nEXPOSE 8080`n"
 [IO.File]::WriteAllText((Join-Path $taskOutput 'Dockerfile.inline'),$taskInlineDocker,[Text.UTF8Encoding]::new($false))
 Write-Output "Pacote publico: $taskArchive"
 Write-Output "Alternativa para a fonte Dockerfile do Easypanel: $taskOutput/Dockerfile.inline (exige APK ja publicado na release GitHub)."
