@@ -48,5 +48,19 @@ Copy-Item -LiteralPath (Join-Path $taskRoot 'deploy/mobile-download/default.conf
 $taskArchive = Join-Path (Split-Path -Parent $taskOutput) "onentrega-download-$taskVersion-$taskBuild.tar.gz"
 & tar -czf $taskArchive -C $taskOutput Dockerfile default.conf public
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao empacotar download.' }
+$taskInlineDocker = "FROM nginxinc/nginx-unprivileged:stable-alpine`nUSER root`n"
+$taskInlineFiles = @{
+    'default.conf' = '/etc/nginx/conf.d/default.conf'
+    'public/index.html' = '/usr/share/nginx/html/index.html'
+    'public/release.json' = '/usr/share/nginx/html/release.json'
+    "public/$taskApkName.sha256" = "/usr/share/nginx/html/$taskApkName.sha256"
+}
+foreach ($taskFile in $taskInlineFiles.GetEnumerator()) {
+    $taskEncoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $taskOutput $taskFile.Key)))
+    $taskInlineDocker += "RUN echo '$taskEncoded' | base64 -d > $($taskFile.Value)`n"
+}
+$taskInlineDocker += "ADD --checksum=sha256:$taskHash https://github.com/JeanCMaestrelli/OnEntrega/releases/download/android-v$taskVersion-$taskBuild/$taskApkName /usr/share/nginx/html/$taskApkName`nUSER 101`nEXPOSE 8080`n"
+[IO.File]::WriteAllText((Join-Path $taskOutput 'Dockerfile.inline'),$taskInlineDocker,[Text.UTF8Encoding]::new($false))
 Write-Output "Pacote publico: $taskArchive"
+Write-Output "Alternativa para a fonte Dockerfile do Easypanel: $taskOutput/Dockerfile.inline (exige APK ja publicado na release GitHub)."
 Write-Output "SHA-256: $taskHash"

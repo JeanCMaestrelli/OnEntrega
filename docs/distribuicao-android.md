@@ -17,3 +17,11 @@ O serviço Easypanel `onentrega/downloads` usa a imagem construída com `deploy/
 A rota HTTPS `onentrega.com.br/app/` deve apontar para esse serviço, porta 8080, removendo o prefixo `/app`. A rota principal da central e a API continuam no serviço `app`. Arquivos APK usam nomes versionados e cache imutável; a página e o manifesto não são armazenados em cache. A página deve apresentar a versão efetiva, tamanho, Android mínimo e os hashes reais.
 
 Após cada publicação, baixe o APK pela URL pública, compare seu SHA-256 e verifique a assinatura. Validação em emulador não substitui teste de GPS, notificações e bateria em aparelho físico. O app exige uma conta operacional autorizada; o download não concede acesso às empresas.
+
+## Release GitHub e Fonte Dockerfile
+
+No piloto, o responsável autorizou publicar o APK na release pública `android-v0.1.0-1`. O código e o manifesto são versionados; o binário fica nos assets da release. Não tornar públicos arquivos privados para viabilizar a distribuição.
+
+Se o upload do Easypanel falhar, `scripts/package-mobile-download.ps1` também gera `Dockerfile.inline`. Ele incorpora apenas a página, configuração Nginx e manifesto públicos e baixa o APK da release usando `ADD --checksum=sha256:...`. Cole esse conteúdo na fonte **Dockerfile** do serviço `downloads`. O build falha caso o arquivo não corresponda ao hash registrado. Não precisa de token GitHub porque o instalador foi publicado para download público.
+
+O push de código não substitui o APK nem o serviço na VPS. A workflow Android valida análise estática e testes em tags `android-v*`; a assinatura, publicação da release e implantação ainda são etapas explícitas. No celular, a atualização é instalada pela pessoa sobre o app existente, com a mesma assinatura e uma compilação maior.
