@@ -8,6 +8,8 @@ public sealed class Product : ITenantOwned
     public Guid TenantId { get; set; }
     public required string Code { get; set; }
     public required string Name { get; set; }
+    public string Kind { get; set; } = "container";
+    public decimal? UnitPrice { get; set; }
     // Null disables a sale mode. Full/empty are stock conditions, not separate products.
     public decimal? ExchangePrice { get; set; }
     public decimal? FullContainerPrice { get; set; }

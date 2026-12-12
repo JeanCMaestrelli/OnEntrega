@@ -9,6 +9,7 @@ public sealed class ContainerDebt : ITenantOwned
     public Guid CustomerId { get; set; }
     public Guid UnitId { get; set; }
     public Guid ProductId { get; set; }
+    public Guid? DispatchId { get; set; }
     public int Quantity { get; set; }
     public int ReturnedQuantity { get; set; }
     public long Version { get; set; } = 1;
@@ -30,5 +31,6 @@ public sealed class ContainerLedgerEntry : ITenantOwned
     public Guid ActorMembershipId { get; set; }
     public required string ActorName { get; set; }
     public Guid? StockMovementId { get; set; }
+    public Guid? ShiftCargoMovementId { get; set; }
     public DateTimeOffset OccurredAt { get; set; } = new(DateTime.UtcNow.Ticks / 10 * 10, TimeSpan.Zero);
 }

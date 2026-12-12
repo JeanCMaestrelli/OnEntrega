@@ -207,11 +207,11 @@ Fechamento não representa conciliação automática de cartões. O procedimento
 
 ## 8. Regras da sugestão de entregador
 
-A sugestão deve primeiro verificar elegibilidade: mesma empresa e mesma filial do pedido, unidade autorizada, jornada ativa, disponibilidade operacional e estoque livre suficiente. A escolha manual também respeita essa restrição; proximidade ou estoque em outra filial não tornam o entregador elegível no piloto.
+A sugestão deve primeiro verificar elegibilidade: mesma empresa e mesma filial do pedido, unidade autorizada, turno aberto e acesso e veículo ativos. Proximidade ou estoque em outra filial não tornam o entregador elegível. Conforme o fluxo de entregas parciais adotado posteriormente, carga insuficiente permite atribuição com pendência; a sugestão prioriza carga completa e depois atendimento parcial, sempre descontando reservas anteriores.
 
-Entre os elegíveis, considerar tempo estimado de atendimento, localização, entregas já assumidas e abastecimentos combinados. Proximidade em linha reta não deve ser apresentada como tempo real de viagem.
+Decisão de 08/12/2026: dentro de cada grupo de carga, priorizar a menor distância conhecida. A primeira implementação compara distância aproximada em linha reta, sem chamadas adicionais ao provedor. Viagens em aberto aparecem na seleção e servem para desempate. Tempo estimado por ruas e abastecimentos combinados permanecem como evolução futura.
 
-O atendente visualiza a razão da sugestão e pode escolher outro candidato elegível. Sem localização recente, a interface informa essa limitação. O prazo para considerar uma localização desatualizada e a estratégia inicial de cálculo de trajetos ainda precisam ser definidos.
+O atendente visualiza a razão da sugestão e pode escolher outro candidato elegível. GPS com mais de dois minutos não participa da comparação de distância. Sem destino marcado, permissão de GPS ou localização recente, a interface informa a limitação e permite decisão pela carga, sem afirmar proximidade. O fluxo implementado está detalhado em `mapa-operacao.md`.
 
 ## 9. Pedidos, estoque e concorrência
 

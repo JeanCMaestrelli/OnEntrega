@@ -18,6 +18,6 @@ export default defineConfig({
     https: existsSync(certificate) && existsSync(password)
       ? { pfx: readFileSync(certificate), passphrase: readFileSync(password, 'utf8').trim() }
       : undefined,
-    proxy: { '/api': { target: 'https://localhost:7241', changeOrigin: true, secure: false } },
+    proxy: { '/api': { target: 'https://localhost:7241', changeOrigin: true, secure: false, ws: true } },
   },
 })

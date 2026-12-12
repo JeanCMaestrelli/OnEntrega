@@ -406,6 +406,23 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
+                    b.Property<DateTimeOffset?>("LocationConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("location_confirmed_at");
+
+                    b.Property<string>("LocationProvider")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("location_provider");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -448,7 +465,10 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("units", (string)null);
+                    b.ToTable("units", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_unit_location", "(latitude IS NULL AND longitude IS NULL AND location_provider IS NULL AND location_confirmed_at IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180 AND location_provider IS NOT NULL AND location_provider IN ('manual','geoapify') AND location_confirmed_at IS NOT NULL AND postal_code IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("OnEntrega.Domain.Catalog.Product", b =>
@@ -483,6 +503,14 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("container")
+                        .HasColumnName("kind");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -492,6 +520,11 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("UnitPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("unit_price");
 
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
@@ -507,11 +540,15 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("catalog_products", null, t =>
                         {
-                            t.HasCheckConstraint("ck_catalog_products_active_modes", "NOT is_active OR exchange_price IS NOT NULL OR full_container_price IS NOT NULL OR empty_container_price IS NOT NULL");
+                            t.HasCheckConstraint("ck_catalog_prices_finite", "exchange_price IS DISTINCT FROM 'NaN'::numeric AND full_container_price IS DISTINCT FROM 'NaN'::numeric AND empty_container_price IS DISTINCT FROM 'NaN'::numeric AND unit_price IS DISTINCT FROM 'NaN'::numeric");
+
+                            t.HasCheckConstraint("ck_catalog_product_kind", "(kind = 'standard' AND exchange_price IS NULL AND full_container_price IS NULL AND empty_container_price IS NULL) OR (kind = 'container' AND unit_price IS NULL)");
+
+                            t.HasCheckConstraint("ck_catalog_products_active_modes", "NOT is_active OR exchange_price IS NOT NULL OR full_container_price IS NOT NULL OR empty_container_price IS NOT NULL OR unit_price IS NOT NULL");
 
                             t.HasCheckConstraint("ck_catalog_products_code", "code ~ '^[A-Z0-9][A-Z0-9._-]{0,39}$'");
 
-                            t.HasCheckConstraint("ck_catalog_products_prices", "(exchange_price IS NULL OR exchange_price > 0) AND (full_container_price IS NULL OR full_container_price > 0) AND (empty_container_price IS NULL OR empty_container_price > 0)");
+                            t.HasCheckConstraint("ck_catalog_products_prices", "(exchange_price IS NULL OR exchange_price > 0) AND (full_container_price IS NULL OR full_container_price > 0) AND (empty_container_price IS NULL OR empty_container_price > 0) AND (unit_price IS NULL OR unit_price > 0)");
                         });
                 });
 
@@ -532,6 +569,10 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
+
+                    b.Property<Guid?>("DispatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatch_id");
 
                     b.Property<long>("PolicyVersion")
                         .HasColumnType("bigint")
@@ -567,7 +608,11 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "ProductId");
 
-                    b.HasIndex("TenantId", "UnitId");
+                    b.HasIndex("TenantId", "DispatchId", "ProductId")
+                        .IsUnique()
+                        .HasFilter("dispatch_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "UnitId", "DispatchId");
 
                     b.HasIndex("TenantId", "CustomerId", "UnitId", "CreatedAt", "Id");
 
@@ -631,6 +676,10 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("request_hash");
 
+                    b.Property<Guid?>("ShiftCargoMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_cargo_movement_id");
+
                     b.Property<Guid?>("StockMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("stock_movement_id");
@@ -639,6 +688,8 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "ActorMembershipId");
 
+                    b.HasIndex("TenantId", "ShiftCargoMovementId");
+
                     b.HasIndex("TenantId", "StockMovementId")
                         .IsUnique();
 
@@ -646,7 +697,7 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("customer_container_entries", null, t =>
                         {
-                            t.HasCheckConstraint("ck_container_entry_kind", "quantity > 0 AND pending_after >= 0 AND ((kind = 'pending' AND pending_after = quantity AND stock_movement_id IS NULL) OR (kind = 'return' AND stock_movement_id IS NOT NULL))");
+                            t.HasCheckConstraint("ck_container_entry_kind", "quantity > 0 AND pending_after >= 0 AND ((kind = 'pending' AND pending_after = quantity AND stock_movement_id IS NULL AND shift_cargo_movement_id IS NULL) OR (kind = 'return' AND ((stock_movement_id IS NOT NULL AND shift_cargo_movement_id IS NULL) OR (stock_movement_id IS NULL AND shift_cargo_movement_id IS NOT NULL))))");
                         });
                 });
 
@@ -759,6 +810,23 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("label");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
+                    b.Property<DateTimeOffset?>("LocationConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("location_confirmed_at");
+
+                    b.Property<string>("LocationProvider")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("location_provider");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
+
                     b.Property<string>("Neighborhood")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -807,7 +875,82 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("customer_addresses", null, t =>
                         {
+                            t.HasCheckConstraint("ck_customer_address_location", "(latitude IS NULL AND longitude IS NULL AND location_provider IS NULL AND location_confirmed_at IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180 AND location_provider IS NOT NULL AND location_provider IN ('manual','geoapify') AND location_confirmed_at IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_customer_address_primary_active", "NOT is_primary OR is_active");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Customers.OrderPayment", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorMembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_membership_id");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("actor_name");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ActorMembershipId");
+
+                    b.HasIndex("TenantId", "UnitId", "OrderId");
+
+                    b.HasIndex("TenantId", "OrderId", "ReceivedAt", "Id");
+
+                    b.HasIndex("TenantId", "UnitId", "ReceivedAt", "Id");
+
+                    b.ToTable("order_payments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_order_payment_amount_finite", "amount <> 'NaN'::numeric");
+
+                            t.HasCheckConstraint("ck_order_payment_receipt", "amount > 0 AND method IN ('cash','card','pix') AND length(btrim(notes)) >= 3");
                         });
                 });
 
@@ -1027,6 +1170,30 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("driver_user_id");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
+                    b.Property<double?>("LocationAccuracy")
+                        .HasColumnType("double precision")
+                        .HasColumnName("location_accuracy");
+
+                    b.Property<DateTimeOffset?>("LocationCapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("location_captured_at");
+
+                    b.Property<bool>("LocationIsMocked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("location_is_mocked");
+
+                    b.Property<DateTimeOffset?>("LocationReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("location_received_at");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
+
                     b.Property<Guid>("MembershipId")
                         .HasColumnType("uuid")
                         .HasColumnName("membership_id");
@@ -1088,9 +1255,273 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("operational_shifts", null, t =>
                         {
+                            t.HasCheckConstraint("ck_shift_location", "(latitude IS NULL AND longitude IS NULL AND location_accuracy IS NULL AND location_captured_at IS NULL AND location_received_at IS NULL) OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180 AND location_accuracy BETWEEN 0 AND 1000 AND latitude IS NOT NULL AND longitude IS NOT NULL AND location_accuracy IS NOT NULL AND location_captured_at IS NOT NULL AND location_received_at IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_shift_state", "status IN ('open','closing','closed') AND version > 0 AND (status <> 'open') = (close_requested_at IS NOT NULL) AND (status = 'closed') = (closed_at IS NOT NULL) AND (status = 'closed') = (closed_by_membership_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_shift_times", "(close_requested_at IS NULL OR close_requested_at >= opened_at) AND (closed_at IS NULL OR closed_at >= close_requested_at)");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftCargoBalance", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("EmptyQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("empty_quantity");
+
+                    b.Property<int>("FullQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("full_quantity");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "ShiftId", "ProductId");
+
+                    b.HasIndex("TenantId", "ProductId");
+
+                    b.HasIndex("TenantId", "UnitId", "ShiftId");
+
+                    b.ToTable("shift_cargo_balances", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cargo_balance", "full_quantity >= 0 AND empty_quantity >= 0 AND version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftCargoMovement", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorMembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_membership_id");
+
+                    b.Property<Guid?>("CounterpartShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counterpart_shift_id");
+
+                    b.Property<Guid?>("DispatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatch_id");
+
+                    b.Property<int>("EmptyAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("empty_after");
+
+                    b.Property<int>("EmptyDelta")
+                        .HasColumnType("integer")
+                        .HasColumnName("empty_delta");
+
+                    b.Property<int>("FullAfter")
+                        .HasColumnType("integer")
+                        .HasColumnName("full_after");
+
+                    b.Property<int>("FullDelta")
+                        .HasColumnType("integer")
+                        .HasColumnName("full_delta");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_id");
+
+                    b.Property<Guid?>("StockMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stock_movement_id");
+
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ActorMembershipId");
+
+                    b.HasIndex("TenantId", "ProductId");
+
+                    b.HasIndex("TenantId", "DispatchId", "ProductId")
+                        .IsUnique()
+                        .HasFilter("dispatch_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "TransferId", "ShiftId")
+                        .IsUnique()
+                        .HasFilter("transfer_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "UnitId", "CounterpartShiftId");
+
+                    b.HasIndex("TenantId", "ShiftId", "OccurredAt", "Id");
+
+                    b.HasIndex("TenantId", "UnitId", "ProductId", "StockMovementId");
+
+                    b.HasIndex("TenantId", "UnitId", "ProductId", "TransferId");
+
+                    b.HasIndex("TenantId", "UnitId", "ShiftId", "DispatchId");
+
+                    b.ToTable("shift_cargo_movements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cargo_movement", "full_after >= 0 AND empty_after >= 0 AND full_after::bigint - full_delta >= 0 AND empty_after::bigint - empty_delta >= 0 AND ((kind = 'load' AND full_delta >= 0 AND empty_delta >= 0 AND (full_delta > 0 OR empty_delta > 0)) OR (kind = 'return' AND full_delta <= 0 AND empty_delta <= 0 AND (full_delta < 0 OR empty_delta < 0)) OR (kind = 'delivery' AND full_delta <= 0) OR (kind = 'transfer' AND (full_delta <> 0 OR empty_delta <> 0)))");
+
+                            t.HasCheckConstraint("ck_cargo_stock_reference", "(kind = 'delivery' AND stock_movement_id IS NULL AND dispatch_id IS NOT NULL AND transfer_id IS NULL AND counterpart_shift_id IS NULL) OR (kind IN ('load','return') AND stock_movement_id IS NOT NULL AND stock_movement_id = id AND dispatch_id IS NULL AND transfer_id IS NULL AND counterpart_shift_id IS NULL) OR (kind = 'transfer' AND stock_movement_id IS NULL AND dispatch_id IS NULL AND transfer_id IS NOT NULL AND counterpart_shift_id IS NOT NULL AND counterpart_shift_id <> shift_id)");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftCargoTransfer", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorMembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_membership_id");
+
+                    b.Property<int>("EmptyQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("empty_quantity");
+
+                    b.Property<Guid>("FromShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_shift_id");
+
+                    b.Property<int>("FullQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("full_quantity");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid>("ToShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_shift_id");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ActorMembershipId");
+
+                    b.HasIndex("TenantId", "ProductId");
+
+                    b.HasIndex("TenantId", "UnitId", "FromShiftId");
+
+                    b.HasIndex("TenantId", "UnitId", "ToShiftId");
+
+                    b.HasIndex("TenantId", "UnitId", "OccurredAt", "Id");
+
+                    b.ToTable("shift_cargo_transfers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_cargo_transfer", "from_shift_id <> to_shift_id AND full_quantity >= 0 AND empty_quantity >= 0 AND (full_quantity > 0 OR empty_quantity > 0)");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftItineraryStop", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_id");
+
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatch_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.HasKey("TenantId", "ShiftId", "DispatchId");
+
+                    b.HasIndex("TenantId", "ShiftId", "Position")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "UnitId", "ShiftId", "DispatchId");
+
+                    b.ToTable("shift_itinerary_stops", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_itinerary_position", "position >= 0");
                         });
                 });
 
@@ -1111,6 +1542,33 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                     b.Property<bool>("AllowPayLaterSnapshot")
                         .HasColumnType("boolean")
                         .HasColumnName("allow_pay_later_snapshot");
+
+                    b.Property<DateTimeOffset?>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid?>("AssignedByMembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by_membership_id");
+
+                    b.Property<string>("AssignedDriverName")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("assigned_driver_name");
+
+                    b.Property<Guid?>("AssignedShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_shift_id");
+
+                    b.Property<string>("AssignedVehicleName")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("assigned_vehicle_name");
+
+                    b.Property<string>("AssignedVehiclePlate")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("assigned_vehicle_plate");
 
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
@@ -1152,6 +1610,32 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasMaxLength(11)
                         .HasColumnType("character varying(11)")
                         .HasColumnName("customer_phone_number");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<DateTimeOffset?>("DestinationConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("destination_confirmed_at");
+
+                    b.Property<double?>("DestinationLatitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("destination_latitude");
+
+                    b.Property<double?>("DestinationLongitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("destination_longitude");
+
+                    b.Property<string>("DestinationProvider")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("destination_provider");
+
+                    b.Property<long>("DestinationVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("destination_version");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
@@ -1206,10 +1690,18 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.HasKey("TenantId", "Id");
 
+                    b.HasIndex("TenantId", "AssignedByMembershipId");
+
                     b.HasIndex("TenantId", "Number")
                         .IsUnique();
 
                     b.HasIndex("TenantId", "CustomerId", "CustomerAddressId");
+
+                    b.HasIndex("TenantId", "UnitId", "AssignedShiftId");
+
+                    b.HasIndex("TenantId", "AssignedShiftId", "AssignedAt", "Id")
+                        .HasDatabaseName("ix_orders_assigned_shift")
+                        .HasFilter("status = 'assigned'");
 
                     b.HasIndex("TenantId", "UnitId", "CreatedAt", "Id");
 
@@ -1221,9 +1713,230 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("orders", null, t =>
                         {
+                            t.HasCheckConstraint("ck_order_assignment", "(status IN ('assigned','in_delivery','delivered')) = (assigned_shift_id IS NOT NULL) AND (assigned_shift_id IS NOT NULL) = (assigned_by_membership_id IS NOT NULL) AND (assigned_shift_id IS NOT NULL) = (assigned_at IS NOT NULL) AND (assigned_shift_id IS NOT NULL) = (assigned_driver_name IS NOT NULL) AND (assigned_shift_id IS NOT NULL) = (assigned_vehicle_name IS NOT NULL) AND (assigned_shift_id IS NOT NULL) = (assigned_vehicle_plate IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_order_destination", "destination_version >= 0 AND ((destination_latitude IS NULL AND destination_longitude IS NULL AND destination_provider IS NULL AND destination_confirmed_at IS NULL) OR (destination_latitude IS NOT NULL AND destination_longitude IS NOT NULL AND destination_latitude BETWEEN -90 AND 90 AND destination_longitude BETWEEN -180 AND 180 AND destination_provider IN ('manual','geoapify') AND destination_provider IS NOT NULL AND destination_confirmed_at IS NOT NULL))");
+
                             t.HasCheckConstraint("ck_order_payment", "total > 0 AND credit_policy_version > 0 AND container_policy_version > 0 AND source IN ('phone','whatsapp','other') AND payment_timing IN ('on_delivery','later') AND payment_method IN ('cash','card','pix','unspecified') AND (payment_timing <> 'later' OR allow_pay_later_snapshot)");
 
-                            t.HasCheckConstraint("ck_order_state", "status IN ('pending','cancelled') AND version > 0 AND number > 0 AND (status = 'cancelled') = (cancelled_at IS NOT NULL) AND (status = 'cancelled') = (cancellation_reason IS NOT NULL)");
+                            t.HasCheckConstraint("ck_order_state", "status IN ('pending','assigned','in_delivery','delivered','cancelled') AND version > 0 AND number > 0 AND (status = 'cancelled') = (cancelled_at IS NOT NULL) AND (status = 'cancelled') = (cancellation_reason IS NOT NULL) AND (status = 'delivered') = (delivered_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_order_total_finite", "total <> 'NaN'::numeric");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Orders.OrderDispatch", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorMembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_membership_id");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<decimal>("DeliveredAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("delivered_amount");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<DateTimeOffset?>("DeliveredOnDeviceAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_on_device_at");
+
+                    b.Property<string>("DriverName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("driver_name");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("paid_amount");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("payment_method");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_id");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<DateTimeOffset?>("StartedOnDeviceAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_on_device_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_id");
+
+                    b.Property<string>("VehicleName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("vehicle_name");
+
+                    b.Property<string>("VehiclePlate")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("vehicle_plate");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<string>("WithdrawalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("withdrawal_reason");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.HasKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "ActorMembershipId");
+
+                    b.HasIndex("TenantId", "OrderId", "Number")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "UnitId", "OrderId");
+
+                    b.HasIndex("TenantId", "ShiftId", "AssignedAt", "Id")
+                        .HasDatabaseName("ix_dispatches_shift_assigned")
+                        .HasFilter("status IN ('assigned','in_delivery')");
+
+                    b.HasIndex("TenantId", "ShiftId", "DeliveredAt", "Id")
+                        .HasDatabaseName("ix_dispatches_shift_delivered")
+                        .HasFilter("status = 'delivered'");
+
+                    b.ToTable("order_dispatches", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_dispatch_amounts_finite", "delivered_amount <> 'NaN'::numeric AND paid_amount <> 'NaN'::numeric");
+
+                            t.HasCheckConstraint("ck_dispatch_payment", "delivered_amount >= 0 AND paid_amount >= 0 AND paid_amount <= delivered_amount AND (status = 'delivered' OR (paid_amount = 0 AND delivered_amount = 0 AND payment_method IS NULL)) AND (paid_amount = 0 OR (payment_method IS NOT NULL AND payment_method IN ('cash','card','pix'))) AND (status <> 'delivered' OR delivered_amount > 0)");
+
+                            t.HasCheckConstraint("ck_dispatch_state", "number > 0 AND version > 0 AND status IN ('assigned','withdrawn','in_delivery','delivered') AND (status = 'withdrawn') = (withdrawn_at IS NOT NULL) AND (status = 'withdrawn') = (withdrawal_reason IS NOT NULL) AND (status IN ('in_delivery','delivered')) = (started_at IS NOT NULL) AND (started_at IS NOT NULL) = (started_on_device_at IS NOT NULL) AND (status = 'delivered') = (delivered_at IS NOT NULL) AND (delivered_at IS NOT NULL) = (delivered_on_device_at IS NOT NULL) AND (delivered_at IS NULL OR delivered_at >= started_at)");
+                        });
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Orders.OrderDispatchItem", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatch_id");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_item_id");
+
+                    b.Property<int?>("CollectedQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("collected_quantity");
+
+                    b.Property<int>("DeferredContainerQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("deferred_container_quantity");
+
+                    b.Property<int?>("DeliveredQuantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("delivered_quantity");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("mode");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("ProductCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("product_code");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("product_name");
+
+                    b.Property<long>("ProductVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("product_version");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("unit_price");
+
+                    b.HasKey("TenantId", "DispatchId", "OrderItemId");
+
+                    b.HasIndex("TenantId", "ProductId");
+
+                    b.HasIndex("TenantId", "OrderId", "DispatchId");
+
+                    b.ToTable("order_dispatch_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_dispatch_item_delivered", "(delivered_quantity IS NULL) = (collected_quantity IS NULL) AND (delivered_quantity IS NULL OR (delivered_quantity >= 0 AND delivered_quantity <= quantity AND collected_quantity >= 0 AND collected_quantity <= delivered_quantity AND (mode = 'exchange' OR collected_quantity = 0)))");
+
+                            t.HasCheckConstraint("ck_dispatch_item_price_finite", "unit_price <> 'NaN'::numeric");
+
+                            t.HasCheckConstraint("ck_dispatch_item_quantity", "quantity > 0 AND position >= 0 AND product_version > 0 AND unit_price > 0 AND mode IN ('exchange','full_container','empty_container','unit') AND deferred_container_quantity >= 0 AND deferred_container_quantity <= quantity AND (mode = 'exchange' OR deferred_container_quantity = 0)");
                         });
                 });
 
@@ -1261,6 +1974,11 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
                     b.Property<string>("RequestHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1285,7 +2003,7 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("order_events", null, t =>
                         {
-                            t.HasCheckConstraint("ck_order_event", "version > 0 AND kind IN ('created','updated','cancelled')");
+                            t.HasCheckConstraint("ck_order_event", "version > 0 AND kind IN ('created','updated','cancelled','assigned','unassigned','started','delivered','located')");
 
                             t.HasCheckConstraint("ck_order_event_snapshot", "jsonb_typeof(snapshot_json) = 'object' AND snapshot_json @> jsonb_build_object('id', order_id::text, 'version', version)");
                         });
@@ -1365,7 +2083,9 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
 
                     b.ToTable("order_items", null, t =>
                         {
-                            t.HasCheckConstraint("ck_order_item", "quantity > 0 AND position >= 0 AND product_version > 0 AND unit_price > 0 AND line_total = quantity * unit_price AND deferred_container_quantity >= 0 AND deferred_container_quantity <= quantity AND mode IN ('exchange','full_container','empty_container') AND (mode = 'exchange' OR deferred_container_quantity = 0)");
+                            t.HasCheckConstraint("ck_order_item", "quantity > 0 AND position >= 0 AND product_version > 0 AND unit_price > 0 AND line_total = quantity * unit_price AND deferred_container_quantity >= 0 AND deferred_container_quantity <= quantity AND mode IN ('exchange','full_container','empty_container','unit') AND (mode = 'exchange' OR deferred_container_quantity = 0)");
+
+                            t.HasCheckConstraint("ck_order_item_amounts_finite", "unit_price <> 'NaN'::numeric AND line_total <> 'NaN'::numeric");
                         });
                 });
 
@@ -1641,6 +2361,12 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Orders.OrderDispatch", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "DispatchId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("OnEntrega.Domain.Customers.ContainerLedgerEntry", b =>
@@ -1657,6 +2383,11 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TenantId", "DebtId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.ShiftCargoMovement", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ShiftCargoMovementId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("OnEntrega.Domain.Inventory.UnitStockMovement", null)
                         .WithMany()
@@ -1679,6 +2410,23 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "CustomerId")
                         .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Customers.OrderPayment", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ActorMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Orders.Order", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "OrderId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -1764,8 +2512,122 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftCargoBalance", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftCargoMovement", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ActorMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "CounterpartShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_shift_cargo_movements_operational_shifts_tenant_id_unit_id~1");
+
+                    b.HasOne("OnEntrega.Domain.Inventory.UnitStockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ProductId", "StockMovementId")
+                        .HasPrincipalKey("TenantId", "UnitId", "ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OnEntrega.Domain.Operations.ShiftCargoTransfer", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ProductId", "TransferId")
+                        .HasPrincipalKey("TenantId", "UnitId", "ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OnEntrega.Domain.Orders.OrderDispatch", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ShiftId", "DispatchId")
+                        .HasPrincipalKey("TenantId", "UnitId", "ShiftId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftCargoTransfer", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ActorMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "FromShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ToShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_shift_cargo_transfers_operational_shifts_tenant_id_unit_id~1");
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Operations.ShiftItineraryStop", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Orders.OrderDispatch", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ShiftId", "DispatchId")
+                        .HasPrincipalKey("TenantId", "UnitId", "ShiftId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OnEntrega.Domain.Orders.Order", b =>
                 {
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AssignedByMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("OnEntrega.Domain.Customers.Customer", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "CustomerId")
@@ -1786,6 +2648,12 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("TenantId", "CustomerId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "AssignedShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.OwnsOne("OnEntrega.Domain.Orders.OrderAddress", "Address", b1 =>
                         {
@@ -1861,6 +2729,47 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("OnEntrega.Domain.Orders.OrderDispatch", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ActorMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Orders.Order", null)
+                        .WithMany("Dispatches")
+                        .HasForeignKey("TenantId", "UnitId", "OrderId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Operations.OperationalShift", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UnitId", "ShiftId")
+                        .HasPrincipalKey("TenantId", "UnitId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Orders.OrderDispatchItem", b =>
+                {
+                    b.HasOne("OnEntrega.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProductId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OnEntrega.Domain.Orders.OrderDispatch", null)
+                        .WithMany("Items")
+                        .HasForeignKey("TenantId", "OrderId", "DispatchId")
+                        .HasPrincipalKey("TenantId", "OrderId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("OnEntrega.Domain.Orders.OrderEvent", b =>
                 {
                     b.HasOne("OnEntrega.Domain.Access.TenantMembership", null)
@@ -1894,6 +2803,13 @@ namespace OnEntrega.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("OnEntrega.Domain.Orders.Order", b =>
+                {
+                    b.Navigation("Dispatches");
+
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("OnEntrega.Domain.Orders.OrderDispatch", b =>
                 {
                     b.Navigation("Items");
                 });

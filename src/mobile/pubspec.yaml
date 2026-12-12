@@ -30,10 +30,17 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_secure_storage: 11.2.0
+  geolocator: 14.1.2
+  maplibre_gl: 0.28.1
   material_ui: ^1.1.0
+  signalr_netcore: 1.4.4
+  url_launcher: ^6.3.3
 
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
 

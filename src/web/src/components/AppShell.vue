@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LayoutDashboard, Building2, Users, Truck, Package, ClipboardList, Clock, LogOut, ChevronDown, ChevronRight, ShieldCheck, Menu, X, Layers, KeyRound, ContactRound, ShoppingBasket } from '@lucide/vue'
+import { LayoutDashboard, Building2, Users, Truck, Package, ClipboardList, Clock, LogOut, ChevronDown, ChevronRight, ShieldCheck, Menu, X, Layers, KeyRound, ContactRound, ShoppingBasket, Map, Wallet } from '@lucide/vue'
 import { can, currentTenant, session, signOut } from '../session'
 import { formatPhone } from '../phone'
 import { errorMessage } from '../api'
@@ -42,12 +42,14 @@ async function logout() {
         <template v-if="isPlatform"><RouterLink to="/adm/empresas" class="nav-link" active-class="active"><Layers :size="20" /> Empresas Contratantes</RouterLink><RouterLink to="/adm/equipe" class="nav-link" active-class="active"><Users :size="20" /> Equipe da Plataforma</RouterLink></template>
         <template v-else>
           <RouterLink :to="base" class="nav-link" exact-active-class="active"><LayoutDashboard :size="20" /> Visão Geral</RouterLink>
+          <RouterLink v-if="can('orders.read') && can('customers.payments.read')" :to="base + '/financeiro'" class="nav-link" active-class="active"><Wallet :size="20" /> Financeiro</RouterLink>
           <RouterLink v-if="can('units.read')" :to="base + '/unidades'" class="nav-link" active-class="active"><Building2 :size="20" /> Unidades</RouterLink>
           <RouterLink v-if="can('members.read')" :to="base + '/equipe'" class="nav-link" active-class="active"><Users :size="20" /> Equipe e Acessos</RouterLink>
           <p class="nav-label spaced">OPERAÇÃO</p>
           <RouterLink v-if="can('customers.read')" :to="base + '/clientes'" class="nav-link" active-class="active"><ContactRound :size="20" /> Clientes</RouterLink>
           <RouterLink v-if="can('catalog.read')" :to="base + '/produtos'" class="nav-link" active-class="active"><ShoppingBasket :size="20" /> Produtos</RouterLink>
           <RouterLink v-if="can('orders.read')" :to="base + '/pedidos'" class="nav-link" active-class="active"><ClipboardList :size="20" /> Pedidos</RouterLink>
+          <RouterLink v-if="can('orders.read')" :to="base + '/mapa'" class="nav-link" active-class="active"><Map :size="20" /> Mapa da Operação</RouterLink>
           <RouterLink v-if="can('vehicles.read')" :to="base + '/veiculos'" class="nav-link" active-class="active"><Truck :size="20" /> Veículos</RouterLink>
           <RouterLink v-if="can('shifts.read')" :to="base + '/turnos'" class="nav-link" active-class="active"><Clock :size="20" /> Turnos Operacionais</RouterLink>
           <RouterLink v-if="can('inventory.read')" :to="base + '/estoque'" class="nav-link" active-class="active"><Package :size="20" /> Estoque</RouterLink>
@@ -59,7 +61,7 @@ async function logout() {
         <button class="logout" :disabled="leaving" @click="logout"><LogOut :size="18" />{{ leaving ? 'Saindo…' : 'Sair da Conta' }}</button>
       </div>
     </aside>
-    <div class="main-layout">
+    <div class="main-layout" :class="{ 'operation-map-workspace': route.meta.workspaceLayout === 'map' }">
       <header class="topbar">
         <div class="topbar-title"><button class="icon-button mobile-menu" aria-label="Abrir menu" aria-controls="app-sidebar" :aria-expanded="mobileOpen" @click="mobileOpen = !mobileOpen"><X v-if="mobileOpen" :size="22" /><Menu v-else :size="22" /></button>
           <div class="workspace-breadcrumb"><span class="topbar-context">{{ isPlatform ? 'Administração da Plataforma' : 'Central de Distribuição' }}</span><ChevronRight :size="14" aria-hidden="true" /><span class="topbar-page">{{ route.meta.pageTitle }}</span></div></div>

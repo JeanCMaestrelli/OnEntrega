@@ -21,6 +21,9 @@ public sealed class AccessFixture : IAsyncLifetime
     private static int phoneSequence = 100;
     private static int clientSequence = 1;
     public bool BrowserHost { get; init; }
+    public int BrowserPort { get; init; } = 7243;
+    public Action<IServiceCollection>? ConfigureTestServices { get; init; }
+    public OnEntrega.Application.Maps.IRoutePlanner? RoutePlanner { get; init; }
     public int PoolSize { get; init; } = 1;
     private const string Password = "Test-Only-Strong-Password-2026!";
     private readonly string database = "onentrega_test_" + Guid.NewGuid().ToString("N");
@@ -58,13 +61,15 @@ public sealed class AccessFixture : IAsyncLifetime
         {
             await connection.OpenAsync();
             await new NpgsqlCommand($"GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role}; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}", connection).ExecuteNonQueryAsync();
+            // Match the runtime role in production, including tables recreated by rollback/reapply tests.
+            await new NpgsqlCommand($"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role}; ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {role}", connection).ExecuteNonQueryAsync();
         }
-        Factory = new AccessFactory(RuntimeConnection);
+        Factory = new AccessFactory(RuntimeConnection, RoutePlanner, ConfigureTestServices);
         if (BrowserHost)
         {
             var certificate = Environment.GetEnvironmentVariable("ONENTREGA_TEST_CERTIFICATE")!;
             var secret = Environment.GetEnvironmentVariable("ONENTREGA_TEST_CERTIFICATE_PASSWORD")!;
-            Factory.UseKestrel(options => options.ListenLocalhost(7243, listen => listen.UseHttps(certificate, secret)));
+            Factory.UseKestrel(options => options.ListenLocalhost(BrowserPort, listen => listen.UseHttps(certificate, secret)));
         }
         using (var scope = Factory.Services.CreateScope())
         {
@@ -85,7 +90,7 @@ public sealed class AccessFixture : IAsyncLifetime
           {
               AllowAutoRedirect = false,
               ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
-          }) { BaseAddress = new Uri("https://localhost:7243") }
+          }) { BaseAddress = new Uri($"https://localhost:{BrowserPort}") }
         : Factory.CreateClient(new WebApplicationFactoryClientOptions
           { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
@@ -156,11 +161,16 @@ public sealed class AccessFixture : IAsyncLifetime
 
     public sealed record Csrf(string Token);
     private sealed record Token(string AccessToken);
-    private sealed class AccessFactory(string connection) : WebApplicationFactory<Program>
+    private sealed class AccessFactory(string connection, OnEntrega.Application.Maps.IRoutePlanner? routePlanner,
+        Action<IServiceCollection>? configure) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder) => builder
             .UseEnvironment("Testing").UseSetting("ConnectionStrings:Database", connection)
-            .ConfigureServices(services => services.AddSingleton<IStartupFilter, TestClientAddress>());
+            .ConfigureServices(services => {
+                services.AddSingleton<IStartupFilter, TestClientAddress>();
+                if (routePlanner is not null) services.AddSingleton(routePlanner);
+                configure?.Invoke(services);
+            });
     }
     // Only the test host accepts this header; production never trusts client-supplied IPs.
     private sealed class TestClientAddress : IStartupFilter

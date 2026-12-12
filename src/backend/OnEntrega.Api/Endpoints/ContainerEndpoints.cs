@@ -37,12 +37,13 @@ public static class ContainerEndpoints
     private static async Task<bool> Accessible(Guid customerId, Guid unitId, AppDbContext db, TenantContext ctx, CancellationToken ct) =>
         ctx.CanAccessUnit(unitId) && await db.Units.AnyAsync(u => u.Id == unitId, ct) && await db.Customers.AnyAsync(c => c.Id == customerId, ct);
 
-    private static async Task<IResult> List(Guid customerId, Guid unitId, string? status, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
+    private static async Task<IResult> List(Guid customerId, Guid unitId, Guid? orderId, string? status, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         if (!await Accessible(customerId, unitId, db, ctx, ct)) return Results.NotFound();
         var number = page ?? 1; var size = pageSize ?? 20;
         if (!ValidPage(number, size) || status is not (null or "all" or "pending" or "partial" or "returned")) return Results.BadRequest();
         var source = db.ContainerDebts.AsNoTracking().Where(d => d.CustomerId == customerId && d.UnitId == unitId);
+        if (orderId.HasValue) source = source.Where(d => db.OrderDispatches.Any(s => s.Id == d.DispatchId && s.OrderId == orderId));
         var totals = await (from debt in source join product in db.Products on debt.ProductId equals product.Id
             group debt by new { product.Id, product.Name } into g
             select new { ProductId = g.Key.Id, ProductName = g.Key.Name, Quantity = g.Sum(d => (long)d.Quantity), ReturnedQuantity = g.Sum(d => (long)d.ReturnedQuantity), PendingQuantity = g.Sum(d => (long)d.Quantity - d.ReturnedQuantity) })
@@ -62,19 +63,20 @@ public static class ContainerEndpoints
             .Skip((number - 1) * size).Take(size).ToArrayAsync(ct);
         return Results.Ok(new ContainerDebtPage(rows, total, number, size, totals.Select(b => new ContainerBalanceResponse(b.ProductId, b.ProductName, b.Quantity, b.ReturnedQuantity, b.PendingQuantity)).ToArray()));
     }
-    private static IQueryable<ContainerEntryResponse> Entries(AppDbContext db, Guid customerId, Guid unitId, Guid? debtId = null) =>
+    private static IQueryable<ContainerEntryResponse> Entries(AppDbContext db, Guid customerId, Guid unitId, Guid? debtId = null, Guid? orderId = null) =>
         from entry in db.ContainerLedgerEntries.AsNoTracking()
         join debt in db.ContainerDebts.AsNoTracking() on entry.DebtId equals debt.Id
         join product in db.Products.AsNoTracking() on debt.ProductId equals product.Id
         where debt.CustomerId == customerId && debt.UnitId == unitId && (!debtId.HasValue || debt.Id == debtId.Value)
+            && (!orderId.HasValue || db.OrderDispatches.Any(s => s.Id == debt.DispatchId && s.OrderId == orderId))
         orderby entry.OccurredAt descending, entry.Id descending
         select new ContainerEntryResponse(entry.Id, debt.Id, product.Id, product.Name, entry.Kind, entry.Quantity, entry.PendingAfter, entry.Reason, debt.Reference, entry.ActorName, entry.OccurredAt, entry.StockMovementId);
-    private static async Task<IResult> History(Guid customerId, Guid unitId, Guid? debtId, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
+    private static async Task<IResult> History(Guid customerId, Guid unitId, Guid? debtId, Guid? orderId, int? page, int? pageSize, AppDbContext db, TenantContext ctx, CancellationToken ct)
     {
         if (!await Accessible(customerId, unitId, db, ctx, ct)) return Results.NotFound();
         var number = page ?? 1; var size = pageSize ?? 20;
         if (!ValidPage(number, size)) return Results.BadRequest();
-        var query = Entries(db, customerId, unitId, debtId);
+        var query = Entries(db, customerId, unitId, debtId, orderId);
         return Results.Ok(new ContainerEntryPage(await query.Skip((number - 1) * size).Take(size).ToArrayAsync(ct), await query.CountAsync(ct), number, size));
     }
     private static async Task<ContainerEntryResponse> Response(ContainerLedgerEntry entry, ContainerDebt debt, AppDbContext db, CancellationToken ct) =>
@@ -111,7 +113,9 @@ public static class ContainerEndpoints
         // Lock the customer policy until commit so a concurrent revocation cannot authorize a new debt.
         var customer = await db.Customers.FromSqlInterpolated($"SELECT * FROM customers WHERE id = {customerId} FOR UPDATE").SingleAsync(ct);
         if (!customer.IsActive || !customer.AllowContainerReturnLater) return Conflict("container_not_authorized");
-        if (!await db.Products.AnyAsync(p => p.Id == request.ProductId, ct)) return Results.NotFound();
+        var product = await db.Products.SingleOrDefaultAsync(p => p.Id == request.ProductId, ct);
+        if (product is null) return Results.NotFound();
+        if (product.Kind == "standard") return Results.Problem(statusCode: 400, title: "Produtos comuns não geram pendências de recipiente.");
         var debt = new ContainerDebt { TenantId = ctx.TenantId!.Value, Id = request.OperationId, CustomerId = customerId, UnitId = unit.Id,
             ProductId = request.ProductId, Quantity = request.Quantity, Reference = request.Reference, PolicyVersion = customer.ContainerPolicyVersion };
         var entry = new ContainerLedgerEntry { TenantId = debt.TenantId, Id = request.OperationId, DebtId = debt.Id, Kind = "pending", Quantity = request.Quantity,

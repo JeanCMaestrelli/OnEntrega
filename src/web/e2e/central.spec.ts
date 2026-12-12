@@ -31,7 +31,9 @@ async function login(page: Page, email: string) {
   await page.goto(admin ? '/adm' : '/entrar')
   await page.getByLabel(admin ? 'E-mail' : 'Celular', { exact: true }).fill(admin ? email : phones[email]!)
   await page.getByLabel('Senha', { exact: true }).fill(password)
+  const signedIn = page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1/auth/${admin ? 'login' : 'company-login'}` && response.request().method() === 'POST')
   await page.getByRole('button', { name: admin ? 'Entrar na administração' : 'Entrar na central' }).click()
+  expect((await signedIn).ok()).toBe(true)
   await expect(page).not.toHaveURL(/\/(entrar|adm)$/)
 }
 

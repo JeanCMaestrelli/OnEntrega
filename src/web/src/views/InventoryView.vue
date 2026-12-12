@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import PageHeading from '../components/PageHeading.vue'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ArrowRightLeft, Package, Search, RefreshCw, History, ChevronLeft, ChevronRight } from '@lucide/vue'
 import { can, session } from '../session'
 import { api, ApiError, errorMessage } from '../api'
 import type { Unit, StockBalance, StockBalancePage, StockMovement, StockMovementPage, StockMovementKind } from '../types'
 import AppDialog from '../components/AppDialog.vue'
 import Notice from '../components/Notice.vue'
+import { stockQuantities } from '../product'
 
 const base = `/tenants/${session.context!.tenantId}`
 const units = ref<Unit[]>([]), unitId = ref(''), tab = ref<'balances' | 'history'>('balances'), query = ref('')
+const route = useRoute()
+if (typeof route.query.unitId === 'string') unitId.value = route.query.unitId
 const balances = ref<StockBalance[]>([]), movements = ref<StockMovement[]>([]), total = ref(0), page = ref(1)
 const loading = ref(true), error = ref(''), success = ref(''), historyProduct = ref<StockBalance | null>(null)
 const modal = ref(false), selected = ref<StockBalance | null>(null), operationId = ref(''), kind = ref<StockMovementKind>('entry')
@@ -50,7 +54,7 @@ async function initialize() {
   loading.value = true; error.value = ''
   try {
     units.value = await api<Unit[]>(base + '/units', { signal: lifetime.signal })
-    if (!unitId.value) {
+    if (!units.value.some(unit => unit.id === unitId.value)) {
       unitId.value = units.value.find(u => u.isActive)?.id ?? units.value[0]?.id ?? ''
       if (!unitId.value) loading.value = false
     } else await load()
@@ -91,7 +95,7 @@ onMounted(initialize)
 </script>
 
 <template>
-  <PageHeading :icon="Package" title="Estoque por Filial" eyebrow="SUA BASE" description="Confira cheios e vazios e acompanhe cada movimentação na base."><button class="button secondary" :disabled="loading" @click="units.length ? load() : initialize()"><RefreshCw :size="17" /> Atualizar</button></PageHeading>
+  <PageHeading :icon="Package" title="Estoque por Filial" eyebrow="SUA BASE" description="Confira as unidades e os recipientes de cada produto na base."><button class="button secondary" :disabled="loading" @click="units.length ? load() : initialize()"><RefreshCw :size="17" /> Atualizar</button></PageHeading>
   <Notice :message="error" /><Notice :message="success" kind="success" />
   <section class="panel">
     <div class="platform-user-filters"><label>Filial<select v-model="unitId" aria-label="Selecionar filial do estoque"><option value="" disabled>Selecione uma filial</option><option v-for="unit in units" :key="unit.id" :value="unit.id">{{ unit.name }}{{ unit.isActive ? '' : ' (inativa)' }}</option></select></label><p class="form-hint">As quantidades desta tela representam o estoque na base da filial selecionada.</p></div>
@@ -102,21 +106,21 @@ onMounted(initialize)
     <div v-else-if="!units.length" class="empty-state"><Package :size="36" /><h3>Nenhuma filial disponível</h3><p>Cadastre uma filial ou solicite acesso ao responsável da empresa.</p></div>
     <template v-else-if="tab === 'balances'">
       <div v-if="!balances.length" class="empty-state"><Package :size="36" /><h3>Nenhum produto nesta lista</h3><p>{{ query ? 'Ajuste a busca para encontrar o produto.' : 'Cadastre os produtos no catálogo para registrar as quantidades da filial.' }}</p></div>
-      <div v-else class="table-scroll"><table><thead><tr><th>Produto</th><th>Cheios</th><th>Vazios</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody><tr v-for="balance in balances" :key="balance.productId"><td><div class="table-primary"><span class="unit-icon"><Package :size="19" /></span><div><strong>{{ balance.name }}</strong><small>{{ balance.code }}</small><small v-if="!balance.productIsActive">Inativo no catálogo</small></div></div></td><td class="stock-quantity">{{ quantity(balance.fullQuantity) }}</td><td class="stock-quantity">{{ quantity(balance.emptyQuantity) }}</td><td><div class="button-group"><button v-if="mayManage" class="button secondary" :aria-label="`Movimentar estoque de ${balance.name}`" @click="open(balance)"><ArrowRightLeft :size="16" /> Movimentar</button><button class="button secondary" :aria-label="`Histórico de ${balance.name}`" @click="history(balance)"><History :size="16" /> Histórico</button></div></td></tr></tbody></table></div>
+      <div v-else class="table-scroll"><table><thead><tr><th>Produto</th><th>Unidades / Cheios</th><th>Vazios</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody><tr v-for="balance in balances" :key="balance.productId"><td><div class="table-primary"><span class="unit-icon"><Package :size="19" /></span><div><strong>{{ balance.name }}</strong><small>{{ balance.code }}</small><small v-if="!balance.productIsActive">Inativo no catálogo</small></div></div></td><td class="stock-quantity">{{ quantity(balance.fullQuantity) }}</td><td class="stock-quantity">{{ balance.productKind === 'standard' ? '—' : quantity(balance.emptyQuantity) }}</td><td><div class="button-group"><button v-if="mayManage" class="button secondary" :aria-label="`Movimentar estoque de ${balance.name}`" @click="open(balance)"><ArrowRightLeft :size="16" /> Movimentar</button><button class="button secondary" :aria-label="`Histórico de ${balance.name}`" @click="history(balance)"><History :size="16" /> Histórico</button></div></td></tr></tbody></table></div>
     </template>
     <template v-else>
       <div v-if="!movements.length" class="empty-state"><History :size="36" /><h3>Nenhuma movimentação registrada</h3><p>Entradas, saídas e contagens desta filial aparecerão aqui.</p></div>
-      <div v-else class="table-scroll"><table><thead><tr><th>Data e produto</th><th>Operação</th><th>Cheios</th><th>Vazios</th><th>Responsável e motivo</th></tr></thead><tbody><tr v-for="movement in movements" :key="movement.id"><td><strong>{{ movement.productName }}</strong><small class="stock-detail">{{ date(movement.occurredAt) }}</small></td><td>{{ labels[movement.kind] }}</td><td class="stock-quantity">{{ delta(movement.fullDelta) }}<small class="stock-detail">Após: {{ quantity(movement.fullAfter) }}</small></td><td class="stock-quantity">{{ delta(movement.emptyDelta) }}<small class="stock-detail">Após: {{ quantity(movement.emptyAfter) }}</small></td><td class="stock-reason"><strong>{{ movement.actorName }}</strong><small class="stock-detail">{{ movement.reason }}</small></td></tr></tbody></table></div>
+      <div v-else class="table-scroll"><table><thead><tr><th>Data e produto</th><th>Operação</th><th>Unidades / Cheios</th><th>Vazios</th><th>Responsável e motivo</th></tr></thead><tbody><tr v-for="movement in movements" :key="movement.id"><td><strong>{{ movement.productName }}</strong><small class="stock-detail">{{ date(movement.occurredAt) }}</small></td><td>{{ labels[movement.kind] }}</td><td class="stock-quantity">{{ delta(movement.fullDelta) }}<small class="stock-detail">Após: {{ quantity(movement.fullAfter) }}</small></td><td class="stock-quantity"><template v-if="movement.productKind !== 'standard'">{{ delta(movement.emptyDelta) }}<small class="stock-detail">Após: {{ quantity(movement.emptyAfter) }}</small></template><span v-else>—</span></td><td class="stock-reason"><strong>{{ movement.actorName }}</strong><small class="stock-detail">{{ movement.reason }}</small></td></tr></tbody></table></div>
     </template>
     <footer v-if="!loading && !error && units.length" class="table-footer customer-pagination"><span>{{ total }} {{ tab === 'balances' ? 'produtos' : 'registros' }} · Página {{ page }} de {{ pages }}</span><div class="button-group"><button class="button secondary" aria-label="Página anterior do estoque" :disabled="page <= 1" @click="page--"><ChevronLeft :size="16" /> Anterior</button><button class="button secondary" aria-label="Próxima página do estoque" :disabled="page >= pages" @click="page++">Próxima <ChevronRight :size="16" /></button></div></footer>
   </section>
   <AppDialog :icon="ArrowRightLeft" v-if="modal && selected" title="Movimentar Estoque" :description="`${currentUnit?.name} · ${selected.name}`" :busy="saving" @close="modal = false">
     <form class="company-form" @submit.prevent="save"><div class="form dialog-body company-form-fields"><Notice :message="formError" />
-      <p class="stock-current">Saldo consultado: <strong>{{ quantity(selected.fullQuantity) }} cheios · {{ quantity(selected.emptyQuantity) }} vazios</strong></p>
+      <p class="stock-current">Saldo consultado: <strong>{{ stockQuantities(selected.fullQuantity, selected.emptyQuantity, selected.productKind) }}</strong></p>
       <label>Operação<select v-model="kind" :disabled="saving || conflict"><option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option></select></label>
       <p class="form-hint">{{ kind === 'count' ? 'Informe as quantidades físicas contadas na base. A diferença ficará registrada como ajuste.' : kind === 'entry' ? 'Informe as quantidades que estão entrando na base.' : 'Informe as quantidades que estão saindo da base.' }}</p>
-      <label>Cheios (unidades)<input v-model="full" type="number" min="0" max="2147483647" step="1" required :disabled="saving || conflict" /></label>
-      <label>Vazios (unidades)<input v-model="empty" type="number" min="0" max="2147483647" step="1" required :disabled="saving || conflict" /></label>
+      <label>{{ selected.productKind === 'standard' ? 'Quantidade (unidades)' : 'Cheios (unidades)' }}<input v-model="full" type="number" min="0" max="2147483647" step="1" required :disabled="saving || conflict" /></label>
+      <label v-if="selected.productKind !== 'standard'">Vazios (unidades)<input v-model="empty" type="number" min="0" max="2147483647" step="1" required :disabled="saving || conflict" /></label>
       <label>Motivo<textarea v-model="reason" v-uppercase required minlength="3" maxlength="500" rows="3" placeholder="Descreva a origem, destino ou motivo da contagem" :disabled="saving || conflict" /></label>
       <p class="form-hint">O registro manterá o motivo, o horário e seu nome no histórico da filial.</p><p v-if="conflict" class="form-hint">Carregar o saldo atual substituirá as quantidades deste formulário. Confira também o histórico antes de registrar uma nova operação.</p>
     </div><div class="dialog-actions company-form-actions"><button type="button" class="button secondary" :disabled="saving" @click="modal = false">Cancelar</button><button v-if="conflict" type="button" class="button primary" :disabled="saving" @click="reloadBalance">Carregar saldo atual</button><button v-else class="button primary" :disabled="saving">{{ saving ? 'Registrando…' : 'Registrar movimentação' }}</button></div></form>

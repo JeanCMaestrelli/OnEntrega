@@ -1,20 +1,165 @@
-import 'package:flutter/services.dart';
+import 'phone_formatter.dart';
+
+import 'dart:async';
+
+export 'phone_formatter.dart' show PhoneFormatter;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'session.dart';
 import 'data/models.dart';
+import 'assigned_orders_panel.dart';
+import 'branch_address_dialog.dart';
+import 'order_detail_card.dart';
+import 'vehicle_icon.dart';
+import 'notification_settings_dialog.dart';
+import 'order_details_page.dart';
+import 'itinerary_page.dart';
+export 'assigned_orders_panel.dart' show AssignedOrdersPanel;
 
 const forest = Color(0xFF145343);
 const canvas = Color(0xFFF4F7F5);
 const ink = Color(0xFF183C38);
 const muted = Color(0xFF637873);
 
-class DriverApp extends StatelessWidget {
+class DriverApp extends StatefulWidget {
   const DriverApp({super.key, required this.session});
   final DriverSession session;
   @override
+  State<DriverApp> createState() => _DriverAppState();
+}
+
+class _DriverAppState extends State<DriverApp> with WidgetsBindingObserver {
+  DriverSession get session => widget.session;
+  final _navigator = GlobalKey<NavigatorState>();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  bool _noticeScheduled = false, _openingNotice = false, _foreground = true;
+  String? _shownNotice;
+  void _noticeChanged() {
+    if (!mounted || _noticeScheduled || !_foreground) return;
+    final notices = session.notifications;
+    if (notices == null ||
+        (notices.target == null && notices.latest?.key == _shownNotice)) {
+      return;
+    }
+    _noticeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _noticeScheduled = false;
+      if (!mounted || !_foreground || session.restoring) return;
+      final notice = notices.latest;
+      if (notice != null &&
+          notice.key != _shownNotice &&
+          notices.matches(notice)) {
+        _shownNotice = notice.key;
+        if (!notices.displayedNatively) {
+          _messenger.currentState?.showSnackBar(
+            SnackBar(
+              content: Text(notice.body),
+              action: SnackBarAction(
+                label: 'Ver',
+                onPressed: () => notices.open(notice),
+              ),
+            ),
+          );
+        }
+      }
+      if (notices.target != null &&
+          !_openingNotice &&
+          !session.busy &&
+          !session.syncing &&
+          session.commands.isEmpty) {
+        unawaited(_openNotice());
+      }
+    });
+  }
+
+  Future<void> _openNotice() async {
+    final notices = session.notifications!;
+    final target = notices.takeTarget();
+    if (target == null || !notices.matches(target)) return;
+    _openingNotice = true;
+    try {
+      await session.refreshOperation();
+      if (!mounted || !_foreground || !notices.matches(target)) return;
+      final context = _navigator.currentContext;
+      if (context == null || !context.mounted) return;
+      final assigned =
+          target.kind == 'assigned' &&
+          session.visibleOperation?.orders.any(
+                (o) =>
+                    o.id == target.orderId && o.dispatchId == target.dispatchId,
+              ) ==
+              true;
+      if (assigned) {
+        unawaited(
+          _navigator.currentState!.push(
+            MaterialPageRoute<void>(
+              builder: (_) => OrderDetailsPage(
+                session: session,
+                orderId: target.orderId!,
+                dispatchId: target.dispatchId!,
+              ),
+            ),
+          ),
+        );
+      } else {
+        unawaited(showItinerary(context, session));
+      }
+    } finally {
+      _openingNotice = false;
+      _noticeChanged();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    session.addListener(_noticeChanged);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    session.setForeground(_foreground);
+    _noticeChanged();
+  }
+
+  @override
+  void didUpdateWidget(DriverApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != session) {
+      oldWidget.session.removeListener(_noticeChanged);
+      session.addListener(_noticeChanged);
+      _shownNotice = null;
+      oldWidget.session.setForeground(false);
+      final state = WidgetsBinding.instance.lifecycleState;
+      _foreground = state == null || state == AppLifecycleState.resumed;
+      session.setForeground(_foreground);
+      _noticeChanged();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    session.setForeground(_foreground);
+    if (_foreground) {
+      unawaited(session.notifications?.refreshStatus());
+      _noticeChanged();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    session.removeListener(_noticeChanged);
+    session.setForeground(false);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'OnEntrega',
+    navigatorKey: _navigator,
+    scaffoldMessengerKey: _messenger,
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(
@@ -66,7 +211,32 @@ class DriverApp extends StatelessWidget {
     ),
     home: ListenableBuilder(
       listenable: session,
-      builder: (context, _) => session.person == null
+      builder: (context, _) => session.restoring
+          ? Scaffold(
+              body: SafeArea(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Brand(),
+                        const SizedBox(height: 28),
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 18),
+                        const Text('Recuperando seu acesso…'),
+                        const SizedBox(height: 18),
+                        TextButton(
+                          onPressed: session.signOut,
+                          child: const Text('Entrar com outra conta'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : session.person == null
           ? LoginPage(session: session)
           : AccessPage(session: session),
     ),
@@ -146,43 +316,6 @@ class ErrorNotice extends StatelessWidget {
         );
 }
 
-class PhoneFormatter extends TextInputFormatter {
-  static String format(String value) {
-    final digits = value.replaceAll(RegExp(r'\D'), '');
-    final phone = digits.length > 11 ? digits.substring(0, 11) : digits;
-    if (phone.isEmpty) return '';
-    if (phone.length <= 2) return '($phone';
-    if (phone.length <= 7) {
-      return '(${phone.substring(0, 2)}) ${phone.substring(2)}';
-    }
-    return '(${phone.substring(0, 2)}) ${phone.substring(2, 7)}-${phone.substring(7)}';
-  }
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final formatted = format(newValue.text);
-    final before = newValue.text
-        .substring(
-          0,
-          newValue.selection.extentOffset.clamp(0, newValue.text.length),
-        )
-        .replaceAll(RegExp(r'\D'), '')
-        .length;
-    var cursor = 0, seen = 0;
-    while (cursor < formatted.length && seen < before) {
-      if (RegExp(r'\d').hasMatch(formatted[cursor])) seen++;
-      cursor++;
-    }
-    return TextEditingValue(
-      text: formatted,
-      selection: TextSelection.collapsed(offset: cursor),
-    );
-  }
-}
-
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key, required this.session});
   final DriverSession session;
@@ -195,10 +328,21 @@ class _LoginPageState extends State<LoginPage> {
   final _phone = TextEditingController();
   final _password = TextEditingController();
   bool _visible = false;
+  bool _remember = true;
+  @override
+  void initState() {
+    super.initState();
+    _phone.text = PhoneFormatter.format(widget.session.rememberedPhone ?? '');
+  }
+
   Future<void> _submit() async {
     if (!_form.currentState!.validate() || widget.session.busy) return;
     FocusScope.of(context).unfocus();
-    await widget.session.signIn(_phone.text, _password.text);
+    await widget.session.signIn(
+      _phone.text,
+      _password.text,
+      remember: _remember,
+    );
     if (mounted) _password.clear();
   }
 
@@ -295,6 +439,24 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 24),
                     ErrorNotice(widget.session.error),
+                    if (widget.session.removalFailed) ...[
+                      OutlinedButton(
+                        onPressed: widget.session.busy
+                            ? null
+                            : widget.session.signOut,
+                        child: const Text('Remover acesso salvo'),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+                    if (widget.session.hasRememberedSession) ...[
+                      OutlinedButton(
+                        onPressed: widget.session.busy
+                            ? null
+                            : widget.session.restoreSavedAccess,
+                        child: const Text('Continuar com o acesso salvo'),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
                     const FieldLabel('Celular'),
                     TextFormField(
                       key: const Key('phone'),
@@ -352,7 +514,27 @@ class _LoginPageState extends State<LoginPage> {
                           ? 'Informe sua senha.'
                           : null,
                     ),
-                    const SizedBox(height: 26),
+                    const SizedBox(height: 14),
+                    CheckboxListTile(
+                      key: const Key('remember-access'),
+                      value: _remember,
+                      onChanged: widget.session.busy
+                          ? null
+                          : (value) =>
+                                setState(() => _remember = value ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('Lembrar meu acesso'),
+                      subtitle: const Text(
+                        'Mantém você conectado neste aparelho. Sua senha não é salva.',
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     FilledButton(
                       onPressed: widget.session.busy ? null : _submit,
                       child: widget.session.busy
@@ -438,9 +620,24 @@ class AccessPage extends StatelessWidget {
         ),
         toolbarHeight: 76,
         actions: [
+          _ConnectionIndicator(
+            offline: session.offline,
+            syncing: session.syncing,
+          ),
+          if (session.notifications != null)
+            IconButton(
+              tooltip: 'Avisos da Operação',
+              onPressed: () =>
+                  showNotificationSettings(context, session.notifications!),
+              icon: Icon(
+                session.notifications!.status.canNotify
+                    ? Icons.notifications_outlined
+                    : Icons.notifications_off_outlined,
+              ),
+            ),
           IconButton(
             tooltip: 'Sair da Conta',
-            onPressed: session.signOut,
+            onPressed: session.busy ? null : session.signOut,
             icon: const Icon(Icons.logout_rounded),
           ),
           const SizedBox(width: 8),
@@ -454,39 +651,117 @@ class AccessPage extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
               children: [
-                Text(
-                  'OLÁ, ${person.name}',
-                  style: const TextStyle(
-                    color: muted,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 11,
-                    letterSpacing: 1,
+                if (branch != null) ...[
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Olá, ${person.name}',
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -.6,
+                        height: 1.25,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  branch != null
-                      ? 'Acesso Confirmado'
-                      : company == null
-                      ? 'Escolha a Empresa'
-                      : 'Escolha a Filial',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.8,
+                  if (person.phone.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.person_outline_rounded,
+                          size: 16,
+                          color: muted,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            PhoneFormatter.format(person.phone),
+                            style: const TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                ] else ...[
+                  Text(
+                    'OLÁ, ${person.name}',
+                    style: const TextStyle(
+                      color: muted,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11,
+                      letterSpacing: 1,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  branch != null
-                      ? 'Você está conectado à sua central.'
-                      : company == null
-                      ? 'Selecione onde você vai acessar sua operação.'
-                      : 'Selecione uma das filiais autorizadas em ${company.name}.',
-                  style: const TextStyle(color: muted, height: 1.6),
-                ),
-                const SizedBox(height: 26),
+                  const SizedBox(height: 12),
+                  Text(
+                    company == null ? 'Escolha a Empresa' : 'Escolha a Filial',
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.8,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    company == null
+                        ? 'Selecione onde você vai acessar sua operação.'
+                        : 'Selecione uma das filiais autorizadas em ${company.name}.',
+                    style: const TextStyle(color: muted, height: 1.6),
+                  ),
+                  const SizedBox(height: 26),
+                ],
                 ErrorNotice(session.error),
+                if (session.offline ||
+                    session.commands.isNotEmpty ||
+                    session.syncError != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    margin: const EdgeInsets.only(bottom: 18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          session.commands.isNotEmpty
+                              ? '${session.commands.length} Registros Aguardando Sincronização'
+                              : session.offline
+                              ? 'Sem Conexão com a Central'
+                              : 'Atualização Pendente',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          session.syncError ??
+                              (session.visibleOperation?.shift != null
+                                  ? 'Os dados já carregados continuam disponíveis. Os registros salvos serão enviados quando a conexão voltar.'
+                                  : 'Restabeleça a conexão com a central para atualizar sua operação.'),
+                          style: const TextStyle(fontSize: 12, height: 1.5),
+                        ),
+                        TextButton(
+                          onPressed: session.syncing || session.busy
+                              ? null
+                              : () => session.commands.isNotEmpty
+                                    ? session.syncDeliveries(retry: true)
+                                    : session.branch != null &&
+                                          session.canOperate
+                                    ? session.refreshOperation()
+                                    : session.checkConnection(force: true),
+                          child: Text(
+                            session.syncing
+                                ? 'Sincronizando…'
+                                : 'Sincronizar Agora',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (session.busy)
                   const Padding(
                     padding: EdgeInsets.all(30),
@@ -528,65 +803,48 @@ class AccessPage extends StatelessWidget {
                     label: const Text('Trocar Empresa'),
                   ),
                 ] else ...[
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: forest,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.verified_user_outlined,
-                          color: Color(0xFFC4E6D6),
-                          size: 32,
-                        ),
-                        const SizedBox(height: 24),
-                        Text(
-                          company.name,
-                          style: const TextStyle(
-                            color: Color(0xFFC4E6D6),
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          branch.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 25,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          branch.address,
-                          style: const TextStyle(
-                            color: Color(0xFFD1E6DC),
-                            height: 1.6,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
                   AccessCard(
-                    icon: Icons.person_outline_rounded,
-                    title: person.name,
-                    subtitle: PhoneFormatter.format(person.phone),
+                    key: const ValueKey('branch-access-card'),
+                    icon: Icons.storefront_outlined,
+                    title: company.name,
+                    subtitle: branch.name,
+                    highlighted: true,
+                    compact: true,
+                    onTap: () async {
+                      final action = await showDialog<BranchDialogAction>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => ListenableBuilder(
+                          listenable: session,
+                          builder: (_, _) => BranchAddressDialog(
+                            company: company,
+                            branch: branch,
+                            canChangeOperation:
+                                !session.busy && !session.syncing,
+                          ),
+                        ),
+                      );
+                      if (!context.mounted) return;
+                      switch (action) {
+                        case BranchDialogAction.changeBranch:
+                          session.changeBranch();
+                        case BranchDialogAction.changeCompany:
+                          session.changeCompany();
+                        case null:
+                          break;
+                      }
+                    },
                   ),
                   ShiftPanel(session: session),
-                  TextButton.icon(
-                    onPressed: session.changeBranch,
-                    icon: const Icon(Icons.storefront_outlined, size: 20),
-                    label: const Text('Trocar Filial'),
-                  ),
-                  TextButton.icon(
-                    onPressed: session.changeCompany,
-                    icon: const Icon(Icons.business_outlined, size: 20),
-                    label: const Text('Trocar Empresa'),
-                  ),
+                  if (session.visibleOperation?.shift != null) ...[
+                    const SizedBox(height: 14),
+                    AssignedOrdersPanel(
+                      key: ValueKey(
+                        'orders-${session.visibleOperation?.shift?.id}',
+                      ),
+                      session: session,
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 28),
                 const Row(
@@ -615,6 +873,63 @@ class AccessPage extends StatelessWidget {
   }
 }
 
+class _ConnectionIndicator extends StatelessWidget {
+  const _ConnectionIndicator({required this.offline, required this.syncing});
+  final bool offline, syncing;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = syncing
+        ? 'Sincronizando'
+        : offline
+        ? 'Sem conexão'
+        : 'Conectado';
+    final color = syncing
+        ? const Color(0xFF386890)
+        : offline
+        ? const Color(0xFF805A10)
+        : forest;
+    final description = syncing
+        ? 'Sincronizando com a central'
+        : offline
+        ? 'Sem conexão com a central'
+        : 'Conectado à central';
+    return Tooltip(
+      key: const Key('connection-status'),
+      message: description,
+      child: SizedBox(
+        width: 104,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              syncing
+                  ? Icons.cloud_sync_outlined
+                  : offline
+                  ? Icons.cloud_off_outlined
+                  : Icons.cloud_done_outlined,
+              size: 22,
+              color: color,
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class ShiftPanel extends StatefulWidget {
   const ShiftPanel({super.key, required this.session});
   final DriverSession session;
@@ -622,9 +937,13 @@ class ShiftPanel extends StatefulWidget {
   State<ShiftPanel> createState() => _ShiftPanelState();
 }
 
-class _ShiftPanelState extends State<ShiftPanel> {
+class _ShiftPanelState extends State<ShiftPanel>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
   String? selectedVehicle;
   bool confirmingClose = false;
+  bool? expanded;
 
   String date(DateTime value) {
     final local = value.toLocal();
@@ -632,9 +951,41 @@ class _ShiftPanelState extends State<ShiftPanel> {
     return '${pad(local.day)}/${pad(local.month)}/${local.year} às ${pad(local.hour)}:${pad(local.minute)}';
   }
 
+  Widget information(
+    IconData icon,
+    String text, {
+    bool emphasized = false,
+    String? vehicleType,
+  }) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (vehicleType == null)
+        Icon(icon, size: 18, color: emphasized ? forest : muted)
+      else
+        VehicleIcon(
+          type: vehicleType,
+          size: 18,
+          color: emphasized ? forest : muted,
+        ),
+      const SizedBox(width: 9),
+      Expanded(
+        child: Text(
+          text,
+          style: TextStyle(
+            color: emphasized ? ink : muted,
+            fontSize: emphasized ? 14 : 12,
+            fontWeight: emphasized ? FontWeight.w700 : FontWeight.w400,
+            height: 1.5,
+          ),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
+    super.build(context);
     if (!session.canOperate) {
       return const EmptyAccess(
         icon: Icons.lock_outline_rounded,
@@ -642,70 +993,173 @@ class _ShiftPanelState extends State<ShiftPanel> {
         description: 'Seu perfil não permite operar como entregador nesta empresa. Confira seu acesso com o responsável.',
       );
     }
-    final operation = session.operation;
+    final operation = session.visibleOperation;
+    final updating = session.busy || session.syncing;
     final shift = operation?.shift;
+    final showDetails =
+        expanded ?? (shift == null || (operation?.ordersTotal ?? 0) == 0);
     final vehicles = operation?.vehicles ?? <ShiftVehicle>[];
     final selected = vehicles.where((v) => v.id == selectedVehicle).firstOrNull;
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFDEE7E2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.route_outlined, color: forest),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Turno Operacional',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Atualizar Turno',
-                onPressed: session.busy ? null : session.refreshOperation,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
+    final outlinedStyle = OutlinedButton.styleFrom(
+      minimumSize: const Size.fromHeight(48),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
+    return OrderDetailCard(
+      key: const Key('shift-operation-card'),
+      title: 'Turno Operacional',
+      icon: Icons.route_outlined,
+      headerActions: [
+        if (shift != null)
+          IconButton(
+            tooltip: showDetails ? 'Recolher Turno' : 'Expandir Turno',
+            onPressed: confirmingClose || session.busy
+                ? null
+                : () => setState(() => expanded = !showDetails),
+            icon: Icon(
+              showDetails
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+            ),
+          ),
+        IconButton(
+          tooltip: 'Atualizar Turno',
+          onPressed: updating ? null : session.refreshOperation,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
+      children: [
+        if (operation == null) ...[
+          const Text(
+            'Atualize para confirmar seu turno e os veículos disponíveis.',
+            style: TextStyle(color: muted, height: 1.6),
           ),
           const SizedBox(height: 14),
-          if (operation == null) ...[
-            const Text(
-              'Atualize para confirmar seu turno e os veículos disponíveis.',
-              style: TextStyle(color: muted, height: 1.6),
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton(
-              onPressed: session.busy ? null : session.refreshOperation,
-              child: const Text('Carregar Turno'),
-            ),
-          ] else if (shift != null) ...[
-            Text(
-              shift.status == 'closing'
-                  ? 'Aguardando Conferência'
-                  : 'Turno Aberto',
-              style: const TextStyle(
-                color: forest,
-                fontWeight: FontWeight.w700,
-                fontSize: 17,
+          OutlinedButton(
+            style: outlinedStyle,
+            onPressed: updating ? null : session.refreshOperation,
+            child: const Text('Carregar Turno'),
+          ),
+        ] else if (shift != null) ...[
+          information(
+            Icons.local_shipping_outlined,
+            '${shift.vehicleName} · ${shift.vehiclePlate}',
+            emphasized: true,
+            vehicleType: shift.vehicleType,
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: shift.status == 'closing'
+                      ? const Color(0xFFFFF1D2)
+                      : const Color(0xFFE8F3EC),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  shift.status == 'closing'
+                      ? 'Aguardando Conferência'
+                      : 'Turno Aberto',
+                  style: TextStyle(
+                    color: shift.status == 'closing'
+                        ? const Color(0xFF805A10)
+                        : forest,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '${shift.vehicleName} · ${shift.vehiclePlate}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
+              if (!showDetails)
+                Text(
+                  '${cargoSummary(operation.cargo)} em posse',
+                  style: const TextStyle(
+                    color: muted,
+                    fontSize: 12,
+                    height: 1.5,
+                  ),
+                ),
+            ],
+          ),
+          if (session.location != null) ...[
+            const SizedBox(height: 12),
+            information(Icons.location_on_outlined, session.location!.message),
+            if (!session.location!.active)
+              TextButton.icon(
+                onPressed: () => session.location!.start(),
+                icon: const Icon(Icons.my_location_rounded),
+                label: const Text('Ativar GPS'),
+              ),
+          ],
+          if (showDetails) ...[
             const SizedBox(height: 8),
-            Text(shift.branchName),
+            information(Icons.storefront_outlined, shift.branchName),
             const SizedBox(height: 8),
-            Text(
+            information(
+              Icons.schedule_rounded,
               'Aberto em ${date(shift.openedAt)}',
-              style: const TextStyle(color: muted, fontSize: 12, height: 1.6),
+            ),
+            const SizedBox(height: 18),
+            const OrderSectionTitle(
+              title: 'Minha Carga',
+              icon: Icons.inventory_2_outlined,
+            ),
+            const SizedBox(height: 8),
+            if (operation.cargo.isEmpty)
+              const Text(
+                'Nenhum carregamento registrado. A central registra a saída da filial para seu turno.',
+                style: TextStyle(color: muted, height: 1.6),
+              ),
+            for (final item in operation.cargo)
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: canvas,
+                  border: Border.all(color: const Color(0xFFD6E2DD)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      stockQuantities(item.full, item.empty, item.productKind),
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 13,
+                        height: 1.5,
+                      ),
+                    ),
+                    if (item.reservedFull > 0 || item.reservedEmpty > 0)
+                      Text(
+                        'Reservados: ${stockQuantities(item.reservedFull, item.reservedEmpty, item.productKind)}',
+                        style: const TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.5,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              style: outlinedStyle,
+              onPressed: updating ? null : session.refreshOperation,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Atualizar Carga'),
             ),
             const SizedBox(height: 18),
             if (shift.status == 'closing')
@@ -720,12 +1174,12 @@ class _ShiftPanelState extends State<ShiftPanel> {
               ),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: session.busy
+                onPressed: updating
                     ? null
                     : () async {
                         await session.requestClose();
                         if (mounted &&
-                            session.operation?.shift?.status != 'open') {
+                            session.visibleOperation?.shift?.status != 'open') {
                           setState(() => confirmingClose = false);
                         }
                       },
@@ -739,68 +1193,79 @@ class _ShiftPanelState extends State<ShiftPanel> {
               ),
             ] else
               OutlinedButton.icon(
-                onPressed: session.busy
+                style: outlinedStyle,
+                onPressed: updating
                     ? null
                     : () => setState(() => confirmingClose = true),
-                icon: const Icon(Icons.task_alt_rounded),
+                icon: const Icon(Icons.check_circle_outline_rounded),
                 label: const Text('Solicitar Fechamento'),
               ),
-          ] else if (operation.active != null) ...[
+          ],
+        ] else if (operation.active != null) ...[
+          const Text(
+            'Você já possui um turno ativo em outra operação. Volte à empresa e filial desse turno para continuar ou fale com a central.',
+            style: TextStyle(color: muted, height: 1.6),
+          ),
+        ] else ...[
+          const Text(
+            'Escolha o veículo desta filial para iniciar. Você terá somente um turno ativo por vez.',
+            style: TextStyle(color: muted, height: 1.6),
+          ),
+          const SizedBox(height: 18),
+          if (vehicles.isEmpty)
             const Text(
-              'Você já possui um turno ativo em outra operação. Volte à empresa e filial desse turno para continuar ou fale com a central.',
+              'Nenhum veículo disponível nesta filial. Confira com a central.',
               style: TextStyle(color: muted, height: 1.6),
-            ),
-          ] else ...[
-            const Text(
-              'Escolha o veículo desta filial para iniciar. Você terá somente um turno ativo por vez.',
-              style: TextStyle(color: muted, height: 1.6),
+            )
+          else ...[
+            DropdownButtonFormField<String>(
+              key: ValueKey(
+                '${session.branch!.id}-${vehicles.map((v) => v.id).join()}',
+              ),
+              initialValue: selected?.id,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Veículo'),
+              items: vehicles
+                  .map(
+                    (v) => DropdownMenuItem(
+                      value: v.id,
+                      child: Row(
+                        children: [
+                          VehicleIcon(type: v.type, color: forest),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '${v.name} · ${v.plate}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: session.busy
+                  ? null
+                  : (value) => setState(() => selectedVehicle = value),
             ),
             const SizedBox(height: 18),
-            if (vehicles.isEmpty)
-              const Text(
-                'Nenhum veículo disponível nesta filial. Confira com a central.',
-                style: TextStyle(color: muted, height: 1.6),
-              )
-            else ...[
-              DropdownButtonFormField<String>(
-                key: ValueKey(
-                  '${session.branch!.id}-${vehicles.map((v) => v.id).join()}',
-                ),
-                initialValue: selected?.id,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Veículo'),
-                items: vehicles
-                    .map(
-                      (v) => DropdownMenuItem(
-                        value: v.id,
-                        child: Text(
-                          '${v.name} · ${v.plate}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: session.busy
-                    ? null
-                    : (value) => setState(() => selectedVehicle = value),
-              ),
-              const SizedBox(height: 18),
-              FilledButton.icon(
-                onPressed: session.busy || selected == null
-                    ? null
-                    : () => session.openShift(selected),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Abrir Turno'),
-              ),
-            ],
+            FilledButton.icon(
+              onPressed: updating || selected == null
+                  ? null
+                  : () => session.openShift(selected),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Abrir Turno'),
+            ),
           ],
+        ],
+        if (shift == null || showDetails) ...[
           const SizedBox(height: 18),
           const Text(
             'Sair da conta ou trocar de empresa não encerra um turno aberto.',
             style: TextStyle(color: muted, fontSize: 12, height: 1.6),
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -812,35 +1277,45 @@ class AccessCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.onTap,
+    this.highlighted = false,
+    this.compact = false,
   });
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
+  final bool highlighted;
+  final bool compact;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: Material(
-      color: Colors.white,
+      color: highlighted ? forest : Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFDEE7E2)),
+        side: BorderSide(color: highlighted ? forest : const Color(0xFFDEE7E2)),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(19),
+          padding: EdgeInsets.all(compact ? 14 : 19),
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: compact ? 40 : 44,
+                height: compact ? 40 : 44,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEDF5EF),
+                  color: highlighted
+                      ? const Color(0xFF286352)
+                      : const Color(0xFFEDF5EF),
                   borderRadius: BorderRadius.circular(13),
                 ),
-                child: Icon(icon, color: forest, size: 23),
+                child: Icon(
+                  icon,
+                  color: highlighted ? Colors.white : forest,
+                  size: 23,
+                ),
               ),
               const SizedBox(width: 15),
               Expanded(
@@ -849,7 +1324,10 @@ class AccessCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      maxLines: compact ? 1 : null,
+                      overflow: compact ? TextOverflow.ellipsis : null,
+                      style: TextStyle(
+                        color: highlighted ? Colors.white : ink,
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
                       ),
@@ -857,8 +1335,10 @@ class AccessCard extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       subtitle,
-                      style: const TextStyle(
-                        color: muted,
+                      maxLines: compact ? 1 : null,
+                      overflow: compact ? TextOverflow.ellipsis : null,
+                      style: TextStyle(
+                        color: highlighted ? const Color(0xFFD1E6DC) : muted,
                         fontSize: 12,
                         height: 1.6,
                       ),
@@ -868,9 +1348,9 @@ class AccessCard extends StatelessWidget {
               ),
               if (onTap != null) ...[
                 const SizedBox(width: 10),
-                const Icon(
+                Icon(
                   Icons.arrow_forward_rounded,
-                  color: forest,
+                  color: highlighted ? const Color(0xFFD1E6DC) : forest,
                   size: 20,
                 ),
               ],

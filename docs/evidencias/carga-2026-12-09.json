@@ -1,0 +1,450 @@
+{
+  "schemaVersion": 1,
+  "testDate": "2026-12-09",
+  "scope": "Carga local da API/SignalR/PostgreSQL com empresas fictícias; interfaces e aparelhos físicos não executados.",
+  "sourceDirectory": "work/load-test-20261209-170719-full",
+  "sourceSha256": {
+    "results.json": "5633fa6b83117b481a82e2177f83abb32197a6c842e2b639ab4d1f35df9f9f24",
+    "outcome.json": "6fb5dd150c6e464e5612ee3ebbdb4d92e2075e471e2b8961bacc3984c1eb3f57",
+    "machine.json": "ecd613ae655024764eeb825df142664c88e8bc6f8cf77ac32f958bf8d60b4cd1",
+    "reconnect.json": "a60ac53ee1aa4325fa2e85eae033b3ec1c664c0fd45fa98038476810ba6cfa0b",
+    "isolation.json": "fc4f6afe521d6718c249392bf7411c6b9805a06a9bfb83f38086202e9e2ad302",
+    "analysis.json": "644cc415b7a08b2afce20441a739bc1143d36d873f21b72ce30d555c6564fadd",
+    "integrity.json": "1baab5a44a1c381e92cd7bb12adcfb958ecbd04306d14d554f69fead08ddf500",
+    "server-samples.jsonl": "b47292daea599465d27d74bf078921311c04838cd018b49c4544b891f335a6e5",
+    "resource-samples.jsonl": "3ccc2dc57d577eac1617afc717a6d024947dd651b69d96b1750bdb6feb45ec19"
+  },
+  "machine": {
+    "processors": 16,
+    "memory": 25439227904,
+    "cpu": {
+      "Name": "12th Gen Intel(R) Core(TM) i5-12500H",
+      "NumberOfCores": 12,
+      "NumberOfLogicalProcessors": 16
+    },
+    "at": "2026-12-09T20:07:23.8849749Z"
+  },
+  "outcome": {
+    "passed": true,
+    "latencyWithinTargets": true,
+    "p95TargetMilliseconds": 1000,
+    "orderCycleP95TargetMilliseconds": 3000,
+    "cleanupConfirmed": true,
+    "smoke": false,
+    "serverBuild": "Release",
+    "postgresPoolMax": 60,
+    "physicalDevicesTested": false,
+    "renderingTested": false,
+    "externalProviderCalls": 0
+  },
+  "phases": [
+    {
+      "name": "aquecimento",
+      "companies": 10,
+      "drivers": 30,
+      "startedAt": "2026-12-09T17:08:11.693798-03:00",
+      "endedAt": "2026-12-09T17:08:32.9163034-03:00",
+      "offeredGpsPerSecond": 15,
+      "scheduledDurationSeconds": 20,
+      "counters": {
+        "gpsAccepted": 300,
+        "gpsSent": 300,
+        "missingMapEvents": 0,
+        "mapEvents": 300
+      },
+      "timings": {
+        "gpsToMap": {
+          "count": 300,
+          "meanMs": 31.900629666666678,
+          "p50Ms": 30.6874,
+          "p95Ms": 45.1517,
+          "p99Ms": 57.2306,
+          "maxMs": 81.7623
+        },
+        "gpsAck": {
+          "count": 300,
+          "meanMs": 31.931553000000008,
+          "p50Ms": 30.666,
+          "p95Ms": 45.1395,
+          "p99Ms": 57.2006,
+          "maxMs": 80.5005
+        },
+        "scheduleLag": {
+          "count": 300,
+          "meanMs": 6.917345333333366,
+          "p50Ms": 6.893200000000434,
+          "p95Ms": 13.966866666669375,
+          "p99Ms": 14.701733333331504,
+          "maxMs": 15.408100000000559
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "rampa-25-empresas",
+      "companies": 25,
+      "drivers": 75,
+      "startedAt": "2026-12-09T17:08:32.9302522-03:00",
+      "endedAt": "2026-12-09T17:08:54.1342049-03:00",
+      "offeredGpsPerSecond": 37.5,
+      "scheduledDurationSeconds": 20,
+      "counters": {
+        "gpsAccepted": 750,
+        "gpsSent": 750,
+        "missingMapEvents": 0,
+        "mapEvents": 750
+      },
+      "timings": {
+        "gpsToMap": {
+          "count": 750,
+          "meanMs": 27.323211200000014,
+          "p50Ms": 26.5988,
+          "p95Ms": 35.3767,
+          "p99Ms": 41.136,
+          "maxMs": 45.0949
+        },
+        "gpsAck": {
+          "count": 750,
+          "meanMs": 27.33440466666668,
+          "p50Ms": 26.6294,
+          "p95Ms": 35.3736,
+          "p99Ms": 41.1138,
+          "maxMs": 45.1386
+        },
+        "scheduleLag": {
+          "count": 750,
+          "meanMs": 6.846202444444438,
+          "p50Ms": 6.7312999999994645,
+          "p95Ms": 13.889299999999821,
+          "p99Ms": 14.676866666666683,
+          "maxMs": 15.138766666666669
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "gps-100-empresas",
+      "companies": 100,
+      "drivers": 300,
+      "startedAt": "2026-12-09T17:08:54.1386195-03:00",
+      "endedAt": "2026-12-09T17:10:55.3817035-03:00",
+      "offeredGpsPerSecond": 150,
+      "scheduledDurationSeconds": 120,
+      "counters": {
+        "gpsAccepted": 18000,
+        "gpsSent": 18000,
+        "missingMapEvents": 0,
+        "mapEvents": 18000
+      },
+      "timings": {
+        "gpsToMap": {
+          "count": 18000,
+          "meanMs": 24.925865266666655,
+          "p50Ms": 23.9548,
+          "p95Ms": 29.8387,
+          "p99Ms": 33.1585,
+          "maxMs": 2082.7636
+        },
+        "gpsAck": {
+          "count": 18000,
+          "meanMs": 24.923742322222157,
+          "p50Ms": 23.9507,
+          "p95Ms": 29.8357,
+          "p99Ms": 33.17,
+          "maxMs": 2082.7476
+        },
+        "scheduleLag": {
+          "count": 18000,
+          "meanMs": 6.57099084629629,
+          "p50Ms": 6.502099999997881,
+          "p95Ms": 13.450599999996484,
+          "p99Ms": 14.358433333327412,
+          "maxMs": 93.8727666666673
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "gps-e-operacao",
+      "companies": 100,
+      "drivers": 300,
+      "startedAt": "2026-12-09T17:10:55.3916948-03:00",
+      "endedAt": "2026-12-09T17:11:56.6178984-03:00",
+      "offeredGpsPerSecond": 150,
+      "scheduledDurationSeconds": 60,
+      "counters": {
+        "completedOrderCycles": 400,
+        "gpsAccepted": 9000,
+        "gpsSent": 9000,
+        "missingMapEvents": 0,
+        "mapEvents": 9000,
+        "httpRequests": 3200
+      },
+      "timings": {
+        "assignmentOptions": {
+          "count": 400,
+          "meanMs": 85.41744900000003,
+          "p50Ms": 48.4688,
+          "p95Ms": 330.0406,
+          "p99Ms": 357.8966,
+          "maxMs": 378.4096
+        },
+        "gpsToMap": {
+          "count": 9000,
+          "meanMs": 52.85429699999999,
+          "p50Ms": 24.1176,
+          "p95Ms": 199.2424,
+          "p99Ms": 362.3015,
+          "maxMs": 2408.1392
+        },
+        "orderDetails": {
+          "count": 400,
+          "meanMs": 66.036341,
+          "p50Ms": 40.6277,
+          "p95Ms": 275.8126,
+          "p99Ms": 310.4827,
+          "maxMs": 325.7877
+        },
+        "gpsAck": {
+          "count": 9000,
+          "meanMs": 52.86250297777782,
+          "p50Ms": 24.1189,
+          "p95Ms": 199.2387,
+          "p99Ms": 362.4145,
+          "maxMs": 2408.1439
+        },
+        "mapSnapshot": {
+          "count": 400,
+          "meanMs": 71.81161299999997,
+          "p50Ms": 45.7118,
+          "p95Ms": 292.6155,
+          "p99Ms": 339.1889,
+          "maxMs": 351.4027
+        },
+        "orderCycle": {
+          "count": 400,
+          "meanMs": 1031.7100767499996,
+          "p50Ms": 647.6127,
+          "p95Ms": 2875.1402,
+          "p99Ms": 4873.3331,
+          "maxMs": 4892.1054
+        },
+        "completeDelivery": {
+          "count": 400,
+          "meanMs": 197.68516250000002,
+          "p50Ms": 130.5158,
+          "p95Ms": 551.2325,
+          "p99Ms": 599.217,
+          "maxMs": 2448.223
+        },
+        "createOrder": {
+          "count": 400,
+          "meanMs": 141.39616325,
+          "p50Ms": 60.2918,
+          "p95Ms": 387.1425,
+          "p99Ms": 2348.9326,
+          "maxMs": 2363.9501
+        },
+        "assignOrder": {
+          "count": 400,
+          "meanMs": 160.48562924999996,
+          "p50Ms": 109.2823,
+          "p95Ms": 502.4174,
+          "p99Ms": 546.6166,
+          "maxMs": 553.9144
+        },
+        "replayDelivery": {
+          "count": 400,
+          "meanMs": 108.81599875000009,
+          "p50Ms": 71.35,
+          "p95Ms": 381.7971,
+          "p99Ms": 434.8462,
+          "maxMs": 445.5305
+        },
+        "scheduleLag": {
+          "count": 9000,
+          "meanMs": 7.485147337037024,
+          "p50Ms": 6.555633333329752,
+          "p95Ms": 13.606933333328925,
+          "p99Ms": 14.642833333335147,
+          "maxMs": 407.7350666666671
+        },
+        "startDelivery": {
+          "count": 400,
+          "meanMs": 198.50950774999998,
+          "p50Ms": 118.9983,
+          "p95Ms": 526.808,
+          "p99Ms": 2456.5567,
+          "maxMs": 2531.2022
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "contingencia-http-10s",
+      "companies": 100,
+      "drivers": 300,
+      "startedAt": "2026-12-09T17:11:56.694168-03:00",
+      "endedAt": "2026-12-09T17:12:27.9219218-03:00",
+      "offeredGpsPerSecond": 30,
+      "scheduledDurationSeconds": 30,
+      "counters": {
+        "gpsAccepted": 900,
+        "gpsSent": 900,
+        "missingMapEvents": 0,
+        "staleGpsRejected": 300,
+        "mapSnapshots": 300
+      },
+      "timings": {
+        "snapshotGpsAge": {
+          "count": 900,
+          "meanMs": 3820.508221111109,
+          "p50Ms": 1469.876,
+          "p95Ms": 9878.3368,
+          "p99Ms": 9991.5787,
+          "maxMs": 10025.8316
+        },
+        "gpsAck": {
+          "count": 900,
+          "meanMs": 19.754674666666677,
+          "p50Ms": 18.4554,
+          "p95Ms": 29.3389,
+          "p99Ms": 46.4064,
+          "maxMs": 74.4284
+        },
+        "mapSnapshot": {
+          "count": 300,
+          "meanMs": 32.13310133333331,
+          "p50Ms": 29.922,
+          "p95Ms": 43.5737,
+          "p99Ms": 81.4934,
+          "maxMs": 83.453
+        },
+        "scheduleLag": {
+          "count": 900,
+          "meanMs": 6.630740851851823,
+          "p50Ms": 6.628366666664078,
+          "p95Ms": 13.487666666665973,
+          "p99Ms": 14.41223333333619,
+          "maxMs": 14.926766666666595
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "signalr-recuperado",
+      "companies": 100,
+      "drivers": 300,
+      "startedAt": "2026-12-09T17:12:29.4223924-03:00",
+      "endedAt": "2026-12-09T17:13:00.659975-03:00",
+      "offeredGpsPerSecond": 150,
+      "scheduledDurationSeconds": 30,
+      "counters": {
+        "gpsAccepted": 4500,
+        "gpsSent": 4500,
+        "missingMapEvents": 0,
+        "mapEvents": 4500
+      },
+      "timings": {
+        "gpsToMap": {
+          "count": 4500,
+          "meanMs": 25.325215133333316,
+          "p50Ms": 24.6407,
+          "p95Ms": 30.1543,
+          "p99Ms": 38.7766,
+          "maxMs": 137.7501
+        },
+        "gpsAck": {
+          "count": 4500,
+          "meanMs": 25.32676193333346,
+          "p50Ms": 24.6443,
+          "p95Ms": 30.2055,
+          "p99Ms": 38.7953,
+          "maxMs": 137.7369
+        },
+        "scheduleLag": {
+          "count": 4500,
+          "meanMs": 6.55940410370367,
+          "p50Ms": 6.486933333333582,
+          "p95Ms": 13.43630000000121,
+          "p99Ms": 14.451033333334635,
+          "maxMs": 15.478266666666968
+        }
+      },
+      "errors": []
+    }
+  ],
+  "resourcesByPhase": [
+    {
+      "phase": "aquecimento",
+      "apiCpuOneCorePercent": 21.03,
+      "maxApiMiB": 276.99,
+      "efCommandsPerSecond": 253.8,
+      "efCommandsPerGps": 17.02,
+      "maxConnections": 10.0,
+      "maxWaitingLocks": 0.0
+    },
+    {
+      "phase": "rampa-25-empresas",
+      "apiCpuOneCorePercent": 34.15,
+      "maxApiMiB": 273.88,
+      "efCommandsPerSecond": 637.8,
+      "efCommandsPerGps": 17.01,
+      "maxConnections": 10.0,
+      "maxWaitingLocks": 0.0
+    },
+    {
+      "phase": "gps-100-empresas",
+      "apiCpuOneCorePercent": 90.32,
+      "maxApiMiB": 273.9,
+      "efCommandsPerSecond": 2550.1,
+      "efCommandsPerGps": 17.0,
+      "maxConnections": 16.0,
+      "maxWaitingLocks": 0.0
+    },
+    {
+      "phase": "gps-e-operacao",
+      "apiCpuOneCorePercent": 148.08,
+      "maxApiMiB": 339.84,
+      "efCommandsPerSecond": 3701.9,
+      "efCommandsPerGps": 24.95,
+      "maxConnections": 61.0,
+      "maxWaitingLocks": 0.0
+    },
+    {
+      "phase": "contingencia-http-10s",
+      "apiCpuOneCorePercent": 21.68,
+      "maxApiMiB": 336.41,
+      "efCommandsPerSecond": 412.0,
+      "efCommandsPerGps": 12.22,
+      "maxConnections": 61.0,
+      "maxWaitingLocks": 0.0
+    },
+    {
+      "phase": "signalr-recuperado",
+      "apiCpuOneCorePercent": 92.93,
+      "maxApiMiB": 286.34,
+      "efCommandsPerSecond": 2490.2,
+      "efCommandsPerGps": 17.0,
+      "maxConnections": 60.0,
+      "maxWaitingLocks": 0.0
+    }
+  ],
+  "reconnect": {
+    "sockets": 400,
+    "durationMs": 1495.6282
+  },
+  "isolation": {
+    "denied": 200,
+    "passed": true
+  },
+  "integrity": {
+    "companies": 100,
+    "drivers": 300,
+    "forcedRlsTables": 28,
+    "snapshotsAndCargoValid": true,
+    "fullQuantity": 149600.0,
+    "emptyQuantity": 400.0,
+    "reservedFull": 300.0
+  }
+}

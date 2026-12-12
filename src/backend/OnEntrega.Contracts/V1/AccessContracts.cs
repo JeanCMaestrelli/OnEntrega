@@ -45,13 +45,13 @@ public sealed record CreateTenantRequest(
 public sealed record CreateUnitRequest(
     [property: Required, StringLength(160, MinimumLength = 2)] string Name,
     [property: Required, StringLength(500, MinimumLength = 3)] string Address,
-    AddressDetails? AddressDetails = null);
+    AddressDetails? AddressDetails = null, UnitLocationRequest? Location = null);
 
 public sealed record UpdateUnitRequest(
     [property: Required, StringLength(160, MinimumLength = 2)] string Name,
     [property: Required, StringLength(500, MinimumLength = 3)] string Address,
     [property: Range(1, long.MaxValue)] long ExpectedVersion,
-    AddressDetails? AddressDetails = null);
+    AddressDetails? AddressDetails = null, UnitLocationRequest? Location = null);
 
 public sealed record AddMemberRequest(Guid UserId, Guid RoleId, bool AllUnits, Guid[] UnitIds,
     [property: StringLength(160, MinimumLength = 2)] string? Name = null);
@@ -59,7 +59,9 @@ public sealed record UpdateMemberRequest(
     [property: Required, StringLength(160, MinimumLength = 2)] string Name,
     Guid RoleId, bool AllUnits, Guid[] UnitIds, [property: Range(1, long.MaxValue)] long ExpectedVersion);
 public sealed record UnitResponse(Guid Id, string Name, string Address, bool IsActive, long Version,
-    AddressDetails? AddressDetails = null);
+    AddressDetails? AddressDetails = null, UnitLocationResponse? Location = null);
+public sealed record UnitLocationRequest(double Latitude, double Longitude, string Provider, AddressDetails? ConfirmedAddress);
+public sealed record UnitLocationResponse(double Latitude, double Longitude, string Provider, AddressDetails ConfirmedAddress, DateTimeOffset ConfirmedAt);
 public sealed record TenantResponse(Guid Id, string Name, Guid InitialUnitId, string? LegalName = null);
 public sealed record RoleResponse(Guid Id, string Name, string[] Permissions);
 public sealed record MemberResponse(Guid Id, Guid UserId, bool IsActive, bool AllUnits,

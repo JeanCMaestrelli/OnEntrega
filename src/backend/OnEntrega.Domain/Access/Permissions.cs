@@ -14,6 +14,8 @@ public static class Permissions
     public const string CustomerContainerPolicyManage = "customers.containers.policy.manage";
     public const string CustomerContainersRead = "customers.containers.read";
     public const string CustomerContainersManage = "customers.containers.manage";
+    public const string CustomerPaymentsRead = "customers.payments.read";
+    public const string CustomerPaymentsManage = "customers.payments.manage";
     public const string CatalogRead = "catalog.read";
     public const string CatalogManage = "catalog.manage";
     public const string InventoryRead = "inventory.read";
@@ -25,5 +27,5 @@ public static class Permissions
     public const string ShiftsOperate = "shifts.operate";
 
     public static readonly IReadOnlyList<string> All =
-        [UnitsRead, UnitsManage, MembersRead, MembersManage, VehiclesRead, VehiclesManage, CustomersRead, CustomersManage, CustomerCreditManage, CustomerContainerPolicyManage, CustomerContainersRead, CustomerContainersManage, CatalogRead, CatalogManage, InventoryRead, InventoryManage, OrdersRead, OrdersManage, ShiftsRead, ShiftsManage, ShiftsOperate];
+        [UnitsRead, UnitsManage, MembersRead, MembersManage, VehiclesRead, VehiclesManage, CustomersRead, CustomersManage, CustomerCreditManage, CustomerContainerPolicyManage, CustomerContainersRead, CustomerContainersManage, CustomerPaymentsRead, CustomerPaymentsManage, CatalogRead, CatalogManage, InventoryRead, InventoryManage, OrdersRead, OrdersManage, ShiftsRead, ShiftsManage, ShiftsOperate];
 }

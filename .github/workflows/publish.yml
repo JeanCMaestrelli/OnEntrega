@@ -1,0 +1,61 @@
+name: Publicar imagem versionada
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publicar no GHCR após validação
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validar a versão
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || { echo 'Use uma tag como v0.1.0 ou v0.1.0-rc.1'; exit 1; }
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Autenticar no GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Construir e publicar versão
+        run: |
+          docker build --tag "$IMAGE:$GITHUB_REF_NAME" --tag "$IMAGE:sha-$GITHUB_SHA" --build-arg VERSION="$GITHUB_REF_NAME" --build-arg REVISION="$GITHUB_SHA" .
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker pull "$IMAGE:$GITHUB_REF_NAME"
+          DIGEST=$(docker image inspect "$IMAGE:$GITHUB_REF_NAME" --format '{{index .RepoDigests 0}}')
+          # Markdown backticks are intentionally literal in the format string.
+          # shellcheck disable=SC2016
+          printf '## Imagem validada e publicada\n\n- Versão: `%s:%s`\n- Identificador exato para o Easypanel: `%s`\n\nA publicação mantém a VPS atual. Faça backup e aplique migrations antes de trocar a imagem no Easypanel.\n' "$IMAGE" "$GITHUB_REF_NAME" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          CONTAINER=$(docker create "$IMAGE:$GITHUB_REF_NAME")
+          mkdir -p work/release
+          docker cp "$CONTAINER:/app/deploy/migrations.sql" work/release/migrations.sql
+          docker rm "$CONTAINER"
+          printf '%s\n' "$DIGEST" > work/release/image.txt
+      - name: Guardar instruções e migrations da versão
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: work/release/
+          retention-days: 30
+      - name: Encerrar sessão do registro
+        if: always()
+        run: docker logout ghcr.io

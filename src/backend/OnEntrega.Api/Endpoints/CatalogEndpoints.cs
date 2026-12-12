@@ -20,7 +20,7 @@ public static class CatalogEndpoints
         tenant.MapPut("/products/{productId:guid}", UpdateProduct).AddEndpointFilter(new PermissionFilter(Permissions.CatalogManage));
     }
     private static ProductResponse Response(Product p) => new(p.Id, p.Code, p.Name,
-        p.ExchangePrice, p.FullContainerPrice, p.EmptyContainerPrice, p.IsActive, p.Version);
+        p.ExchangePrice, p.FullContainerPrice, p.EmptyContainerPrice, p.IsActive, p.Version, p.Kind, p.UnitPrice);
     private static async Task<IResult> ListProducts(string? search, bool? isActive, int? page, int? pageSize, AppDbContext db, CancellationToken ct)
     {
         var number = page ?? 1; var size = pageSize ?? 20;
@@ -46,11 +46,11 @@ public static class CatalogEndpoints
     {
         if (!ctx.AllUnits) return Results.Forbid();
         request = request with { Code = RegistrationText.Upper(request.Code), Name = RegistrationText.Upper(request.Name) };
-        if (Validate(request, request.IsActive, request.ExchangePrice, request.FullContainerPrice, request.EmptyContainerPrice) is { } error) return error;
+        if (ValidateProduct(request, request.Kind, request.IsActive, request.UnitPrice, request.ExchangePrice, request.FullContainerPrice, request.EmptyContainerPrice) is { } error) return error;
         if (await db.Products.AnyAsync(p => p.Code == request.Code, ct)) return Duplicate();
         var product = new Product { TenantId = ctx.TenantId!.Value, Code = request.Code, Name = request.Name,
             ExchangePrice = request.ExchangePrice, FullContainerPrice = request.FullContainerPrice,
-            EmptyContainerPrice = request.EmptyContainerPrice, IsActive = request.IsActive };
+            EmptyContainerPrice = request.EmptyContainerPrice, IsActive = request.IsActive, Kind = request.Kind, UnitPrice = request.UnitPrice };
         db.Products.Add(product); Audit(db, ctx, product.Id, "product.created");
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (Unique(ex)) { return Duplicate(); }
@@ -60,13 +60,15 @@ public static class CatalogEndpoints
     {
         if (!ctx.AllUnits) return Results.Forbid();
         request = request with { Code = RegistrationText.Upper(request.Code), Name = RegistrationText.Upper(request.Name) };
-        if (Validate(request, request.IsActive, request.ExchangePrice, request.FullContainerPrice, request.EmptyContainerPrice) is { } error) return error;
+        if (ValidateProduct(request, request.Kind, request.IsActive, request.UnitPrice, request.ExchangePrice, request.FullContainerPrice, request.EmptyContainerPrice) is { } error) return error;
         var product = await db.Products.SingleOrDefaultAsync(p => p.Id == productId, ct);
         if (product is null) return Results.NotFound();
         if (product.Version != request.ExpectedVersion) return Conflict();
+        if (product.Kind != request.Kind) return Results.Problem(statusCode: 409, title: "O tipo do produto é definido no cadastro e não pode ser alterado. Cadastre outro produto para usar um tipo diferente.");
         if (await db.Products.AnyAsync(p => p.Id != productId && p.Code == request.Code, ct)) return Duplicate();
         product.Code = request.Code; product.Name = request.Name; product.ExchangePrice = request.ExchangePrice;
         product.FullContainerPrice = request.FullContainerPrice; product.EmptyContainerPrice = request.EmptyContainerPrice;
+        product.UnitPrice = request.UnitPrice;
         product.IsActive = request.IsActive; product.Version++;
         Audit(db, ctx, product.Id, "product.updated");
         try { await db.SaveChangesAsync(ct); }
@@ -74,11 +76,14 @@ public static class CatalogEndpoints
         catch (DbUpdateException ex) when (Unique(ex)) { return Duplicate(); }
         return Results.Ok(Response(product));
     }
-    private static IResult? Validate(object request, bool active, params decimal?[] prices)
+    private static IResult? ValidateProduct(object request, string kind, bool active, decimal? unitPrice, params decimal?[] containerPrices)
     {
         var errors = new List<ValidationResult>(); Validator.TryValidateObject(request, new ValidationContext(request), errors, true);
         if (errors.Count > 0) return Results.ValidationProblem(errors.SelectMany(e => e.MemberNames.Select(name => (name, e.ErrorMessage)))
             .GroupBy(e => e.name).ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage ?? "Valor inválido.").ToArray()));
+        if (kind is not ("container" or "standard") || (kind == "standard" ? containerPrices.Any(p => p.HasValue) : unitPrice.HasValue))
+            return Results.Problem(statusCode: 400, title: "Informe somente os preços correspondentes ao tipo do produto.");
+        var prices = kind == "standard" ? new[] { unitPrice } : containerPrices;
         if (prices.Any(p => p.HasValue && (p.Value < 0.01m || p.Value > 9999999999.99m || p.Value != decimal.Round(p.Value, 2))))
             return Results.Problem(statusCode: 400, title: "Cada modalidade habilitada precisa de um preço maior que zero, com até duas casas decimais.");
         return active && prices.All(p => !p.HasValue)

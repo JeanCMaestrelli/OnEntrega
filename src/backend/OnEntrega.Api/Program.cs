@@ -6,20 +6,35 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OnEntrega.Api.Authentication;
 using OnEntrega.Api.Endpoints;
 using OnEntrega.Api.Security;
+using OnEntrega.Api.Realtime;
 using OnEntrega.Application.Access;
 using OnEntrega.Infrastructure.Authentication;
 using OnEntrega.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddTrustedProxy();
 var connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("Configure ConnectionStrings__Database com a credencial limitada da aplicação.");
 
 builder.Services.AddScoped<TenantContext>();
+builder.Services.AddHttpClient<OnEntrega.Application.Maps.IAddressGeocoder, OnEntrega.Infrastructure.Maps.GeoapifyGeocoder>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(8);
+    client.MaxResponseContentBufferSize = 131072;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddHttpClient<OnEntrega.Application.Maps.IRoutePlanner, OnEntrega.Infrastructure.Maps.GeoapifyRoutePlanner>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.MaxResponseContentBufferSize = 1048576;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddSingleton<OperationRouteCache>();
+builder.Services.AddSingleton<ItineraryGeometryCache>();
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection));
 builder.Services.AddIdentityApiEndpoints<AppUser>(o =>
 {
@@ -44,9 +59,25 @@ builder.Services.AddAntiforgery(o =>
     o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
     o.Cookie.SameSite = SameSiteMode.Strict;
 });
-builder.Services.AddAuthorization(o => o.AddPolicy("PlatformAdmin",
-    p => p.RequireAuthenticatedUser().AddRequirements(new PlatformAdminRequirement())));
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy("PlatformAdmin", p => p.RequireAuthenticatedUser().AddRequirements(new PlatformAdminRequirement()));
+    o.AddPolicy("MapRealtime", p => p.RequireAuthenticatedUser().AddRequirements(new MapRealtimeRequirement()));
+    o.AddPolicy("DriverLocation", p => p.AddAuthenticationSchemes(IdentityConstants.BearerScheme)
+        .RequireAuthenticatedUser().AddRequirements(new DriverLocationRequirement()));
+});
 builder.Services.AddScoped<IAuthorizationHandler, PlatformAdminHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, MapRealtimeAuthorizationHandler>();
+builder.Services.AddScoped<MapRealtimeAccess>();
+builder.Services.AddScoped<IAuthorizationHandler, DriverLocationAuthorizationHandler>();
+builder.Services.AddScoped<DriverLocationAccess>();
+builder.Services.AddSingleton<DriverLocationLimits>();
+builder.Services.AddScoped<MapPositionUpdates>();
+builder.Services.AddSingleton<MapSubscriptions>();
+builder.Services.AddSingleton<MapPositionPublisher>();
+builder.Services.AddSingleton<DriverLocationSubscriptions>();
+builder.Services.AddSingleton<ItineraryChangePublisher>();
+builder.Services.AddSignalR(o => { o.MaximumReceiveMessageSize = 4096; o.EnableDetailedErrors = false; });
 builder.Services.AddProblemDetails();
 var protection = builder.Services.AddDataProtection().SetApplicationName("OnEntrega");
 if (builder.Environment.IsEnvironment("Testing"))
@@ -61,6 +92,10 @@ builder.Services.AddOpenApi();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
+    foreach (var (name, limit) in new[] { ("positions", 20), ("geocoding", 10), ("map-live", 60), ("routing", 10) })
+        o.AddPolicy(name, ctx => RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions
@@ -78,10 +113,12 @@ if (args.Contains("--bootstrap-admin", StringComparer.Ordinal))
 }
 await BootstrapAdmin.EnsureConfiguredAsync(app.Services, app.Configuration);
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing")) app.UseHsts();
 app.UseHttpsRedirection();
+app.UseWebSockets();
 app.UseAuthentication();
 app.Use(async (ctx, next) =>
 {
@@ -89,16 +126,24 @@ app.Use(async (ctx, next) =>
     {
         var users = ctx.RequestServices.GetRequiredService<UserManager<AppUser>>();
         var user = await users.GetUserAsync(ctx.User);
-        if (user is null || !user.IsActive)
+        var stamp = ctx.User.FindFirstValue(users.Options.ClaimsIdentity.SecurityStampClaimType);
+        if (user is null || !user.IsActive || string.IsNullOrEmpty(stamp) || user.SecurityStamp != stamp)
         {
+            // Password changes revoke both bearer and cookie sessions immediately.
             // End a stale cookie session before CSRF/login so another account can sign in.
             // Protected endpoints still reject the now-anonymous principal through authorization.
             await ctx.SignOutAsync(IdentityConstants.ApplicationScheme);
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity());
         }
     }
+    // HTTP/2 WebSocket handshakes use CONNECT rather than GET. Browser WebSockets cannot
+    // carry the CSRF header; only these authenticated, origin-checked hub handshakes are exempt.
+    // Negotiate and all HTTP POST/PUT/DELETE requests retain the existing CSRF checks.
+    var mapSocketHandshake = HttpMethods.IsConnect(ctx.Request.Method) && ctx.WebSockets.IsWebSocketRequest
+        && ctx.GetEndpoint()?.Metadata.GetMetadata<HubMetadata>()?.HubType is { } hubType
+        && (hubType == typeof(OperationMapHub) || hubType == typeof(DriverLocationHub));
     var unsafeMethod = !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
-        && !HttpMethods.IsOptions(ctx.Request.Method);
+        && !HttpMethods.IsOptions(ctx.Request.Method) && !mapSocketHandshake;
     var validBearer = unsafeMethod && ctx.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
         && (await ctx.AuthenticateAsync(IdentityConstants.BearerScheme)).Succeeded;
     if (unsafeMethod && !validBearer)
@@ -135,6 +180,10 @@ app.MapPost("/api/v1/auth/logout", async (SignInManager<AppUser> signIn) =>
     return Results.NoContent();
 }).RequireAuthorization();
 app.MapAccessEndpoints();
+app.MapHub<OperationMapHub>(OperationMapHub.Path, options => options.CloseOnAuthenticationExpiration = true)
+    .RequireAuthorization("MapRealtime").RequireRateLimiting("map-live");
+app.MapHub<DriverLocationHub>(DriverLocationHub.Path, options => options.CloseOnAuthenticationExpiration = true)
+    .RequireAuthorization("DriverLocation").RequireRateLimiting("map-live");
 app.MapSessionEndpoints();
 app.UseDefaultFiles();
 app.UseStaticFiles();

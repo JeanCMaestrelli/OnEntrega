@@ -28,7 +28,7 @@ async function submit() {
         <Notice v-if="route.query.passwordChanged && !error" kind="success" message="Senha alterada. Entre com sua nova senha." />
         <Notice :message="error" />
         <form class="form" @submit.prevent="submit">
-          <label v-if="isAdmin">E-mail<input v-model="email" type="email" autocomplete="username" placeholder="contato@example.invalid" required maxlength="256" :disabled="busy" autofocus /></label>
+          <label v-if="isAdmin">E-mail<input v-model="email" type="email" autocomplete="username" placeholder="voce@empresa.com.br" required maxlength="256" :disabled="busy" autofocus /></label>
           <label v-else>Celular<input :value="email" @input="email = formatPhone(($event.target as HTMLInputElement).value)" type="tel" inputmode="tel" autocomplete="username" placeholder="(DD) 99999-9999" pattern="\([1-9][0-9]\) 9[0-9]{4}-[0-9]{4}" required maxlength="15" :disabled="busy" autofocus /></label>
           <label>Senha<span class="password-field"><input v-model="password" :type="visible ? 'text' : 'password'" autocomplete="current-password" placeholder="Sua senha" required :disabled="busy" /><button type="button" class="icon-button" :aria-label="visible ? 'Ocultar senha' : 'Mostrar senha'" @click="visible = !visible"><EyeOff v-if="visible" :size="19" /><Eye v-else :size="19" /></button></span></label>
           <button class="button primary login-submit" :disabled="busy">{{ busy ? 'Entrando…' : isAdmin ? 'Entrar na administração' : 'Entrar na central' }}</button>

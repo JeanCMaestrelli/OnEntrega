@@ -53,13 +53,18 @@ export async function signIn(email: string, password: string, portal: 'company' 
 }
 
 export async function signOut() {
-  await api('/auth/logout', { method: 'POST', body: {} })
+  // A password change can invalidate the cookie and its user-bound CSRF token.
+  await refreshCsrf()
+  try { await api('/auth/logout', { method: 'POST', body: {}, quiet401: true }) }
+  catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error }
   clearSession()
 }
 
 export async function selectTenant(tenantId: string) {
   const request = ++tenantRequest
-  session.context = null
+  // Keep the current workspace mounted while revalidating navigation within it.
+  // A company change still clears it before loading the new permissions.
+  if (session.context?.tenantId !== tenantId) session.context = null
   const current = generation
   const context = await api<TenantContext>(`/tenants/${tenantId}/context`)
   if (current === generation && request === tenantRequest) session.context = context

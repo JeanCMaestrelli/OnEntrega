@@ -28,6 +28,10 @@ public sealed class Unit : ITenantOwned
     public string? Neighborhood { get; set; }
     public string? City { get; set; }
     public string? State { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public string? LocationProvider { get; set; }
+    public DateTimeOffset? LocationConfirmedAt { get; set; }
     public bool IsActive { get; set; } = true;
     public long Version { get; set; } = 1;
 }

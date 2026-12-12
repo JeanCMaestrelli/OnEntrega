@@ -51,6 +51,7 @@ test('usuário de empresa usa nome e celular no cadastro e celular e senha no lo
     } })).status()).toBe(201)
   }
   await page.getByRole('button', { name: 'Sair da Conta', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Entrar na administração' })).toBeVisible()
   await page.goto('/entrar')
   await expect(page.getByLabel('E-mail', { exact: true })).toHaveCount(0)
   await page.getByLabel('Celular', { exact: true }).fill('41999998888')
